@@ -222,6 +222,7 @@
     if (!previous) state.removed = false;
     state.run = run;
     el.answer.hidden = false;
+    el.answer.classList.toggle('streaming', active(run) && run.state !== 'queued');
     paintStatus(run, previous);
     paintAnswer(run);
     paintTokens(run);
