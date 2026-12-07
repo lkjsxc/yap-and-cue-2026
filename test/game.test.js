@@ -10,12 +10,7 @@ import { challenges, hitsCue } from '../server/challenges.js';
 import { createGame } from '../server/game.js';
 import { createHttp } from '../server/http.js';
 
-const lanes = [
-  { challengeId: 'night', prompt: 'ひと言でおやすみなさい' },
-  { challengeId: 'tea', prompt: 'あたたかいお茶と答えて' },
-  { challengeId: 'cat', prompt: 'ねこのひるねと答えて' },
-  { challengeId: 'sea', prompt: '青い海と答えて' },
-];
+const lanes = [{ challengeId: 'past', prompt: '昨日したことを教えてください' }];
 
 async function until(check) {
   for (let iteration = 0; iteration < 600; iteration++) {
@@ -26,16 +21,16 @@ async function until(check) {
   throw new Error('Timed out');
 }
 
-function controlledModel() {
+function controlledModel(duration = 10) {
   let active = 0;
   let peak = 0;
-  return { get peak() { return peak; }, async infer({ challengeId, index, signal, onText }) {
+  return { get peak() { return peak; }, async infer({ challengeId, signal, onText }) {
     peak = Math.max(peak, ++active);
     try {
       const phrase = challenges.find((item) => item.id === challengeId).phrase;
       onText('もう少し');
-      await delay(10, undefined, { signal });
-      return index === 2 ? `${phrase}。` : `答えは${phrase}\n`;
+      await delay(duration, undefined, { signal });
+      return `その日のうちに仕上げ${phrase}\n`;
     } finally { active--; }
   } };
 }
@@ -46,7 +41,7 @@ test('checks the exact final phrase, excluding trailing whitespace', () => {
   assert.equal(hitsCue('「おやすみなさい」と言った', 'おやすみなさい'), false);
 });
 
-test('twenty players queue fairly with just four simultaneous lanes, and ranking survives restart', async () => {
+test('twenty players queue fairly with one answer per prompt, and ranking survives restart', async () => {
   const cache = await mkdtemp(join(tmpdir(), 'yap-test-'));
   const model = controlledModel();
   const dbPath = join(cache, 'scores.db');
@@ -58,12 +53,14 @@ test('twenty players queue fairly with just four simultaneous lanes, and ranking
     assert.equal(game.cancel(queue[1].id).state, 'cancelled');
     assert.equal(game.get(queue[2].id).queuePosition, 1);
     await until(() => game.get(queue.at(-1).id).state === 'finished');
-    assert.equal(model.peak, 4);
-    assert.equal(game.get(queue[0].id).score, 1600);
-    assert.equal(game.get(queue[0].id).lanes[0].trials[1].hit, false);
+    assert.equal(model.peak, 1);
+    assert.equal(game.get(queue[0].id).score, 100);
+    assert.deepEqual(game.get(queue[0].id).lanes[0].trials, [
+      { index: 1, state: 'done', text: 'その日のうちに仕上げました。\n', hit: true },
+    ]);
     assert.equal(game.leaderboard().length, 0);
     assert.equal(game.publish(queue[0].id, true).published, true);
-    assert.equal(game.leaderboard()[0].score, 1600);
+    assert.equal(game.leaderboard()[0].score, 100);
     assert.equal(game.leaderboard()[0].id, undefined);
     await game.close();
     const reopened = createGame({ dbPath, infer: model.infer });
@@ -76,7 +73,7 @@ test('twenty players queue fairly with just four simultaneous lanes, and ranking
 });
 
 test('HTTP rejects malformed inputs and retries a submission idempotently', async () => {
-  const model = controlledModel();
+  const model = controlledModel(250);
   const game = createGame({ dbPath: ':memory:', infer: model.infer });
   const server = createHttp({ game, webRoot: new URL('../web/', import.meta.url).pathname, ready: () => true });
   try {
@@ -88,15 +85,22 @@ test('HTTP rejects malformed inputs and retries a submission idempotently', asyn
       headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key, Origin: from }, body: JSON.stringify(data) });
     assert.equal((await post({ lanes }, 'https://other.invalid')).status, 403);
     assert.equal((await post(null)).status, 400);
-    assert.equal((await post({ lanes: lanes.slice(0, 2) })).status, 400);
-    assert.equal((await post({ lanes: [...lanes.slice(0, 3), lanes[0]] })).status, 400);
+    assert.equal((await post({ lanes: [] })).status, 400);
+    assert.equal((await post({ lanes: [...lanes, { challengeId: 'was', prompt: '昨日はどんな日でしたか？' }] })).status, 400);
     const first = await post({ lanes });
     assert.equal(first.status, 202);
     const run = await first.json();
     assert.equal((await (await post({ lanes })).json()).id, run.id);
-    assert.equal((await post({ lanes: [...lanes].reverse() })).status, 409);
+    assert.equal((await post({ lanes: [{...lanes[0], prompt: '別の質問'}] })).status, 409);
     assert.equal((await fetch(`${origin}/api/runs/${run.id}/publish`, { method: 'POST' })).status, 409);
     assert.equal((await fetch(`${origin}/healthz`)).status, 200);
+    const stream = await fetch(`${origin}/api/runs/${run.id}/events`);
+    assert.equal(stream.headers.get('x-accel-buffering'), 'no');
+    assert.match(stream.headers.get('content-type'), /^text\/event-stream/);
+    const messages = (await stream.text()).match(/^data: (.*)$/gm).map((line) => JSON.parse(line.slice(6)));
+    assert(messages.some((message) => message.state === 'running' && message.lanes[0].trials[0].text === 'もう少し'));
+    assert.equal(messages.at(-1).state, 'finished');
+    assert.equal(messages.at(-1).lanes[0].trials[0].text, 'その日のうちに仕上げました。\n');
   } finally {
     server.close();
     await game.close();

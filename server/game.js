@@ -29,15 +29,11 @@ function cleanLanes(value) {
         index: i + 1, state: 'waiting', text: '', hit: null,
       })) };
   });
-  if (new Set(lanes.map((lane) => lane.challengeId)).size !== rules.lanes) {
-    throw new GameError(400, `違うお題を${rules.lanes}つ選んでください。`);
-  }
   return lanes;
 }
 
-function signature(lanes, sorted = false) {
+function signature(lanes) {
   const pairs = lanes.map(({ challengeId, prompt }) => [challengeId, prompt]);
-  if (sorted) pairs.sort(([left], [right]) => left.localeCompare(right, 'en'));
   return createHash('sha256').update(JSON.stringify(pairs)).digest('hex');
 }
 
@@ -171,7 +167,7 @@ export function createGame({ dbPath, infer, concurrentRuns = 2, maxWaiting = 24,
       const now = Date.now();
       const run = { id: randomUUID(), state: WAIT, createdAt: new Date(now).toISOString(),
         lanes, score: 0, published: false, error: null };
-      insert.run(run.id, key ?? null, fingerprint, signature(lanes, true), WAIT, now, JSON.stringify(run));
+      insert.run(run.id, key ?? null, fingerprint, fingerprint, WAIT, now, JSON.stringify(run));
       live.set(run.id, run);
       queue.push(run.id);
       schedule();
@@ -198,7 +194,7 @@ export function createGame({ dbPath, infer, concurrentRuns = 2, maxWaiting = 24,
       if (visible && run.lanes.length !== rules.lanes) {
         throw new GameError(409, `現在は、お題${rules.lanes}つで遊んだ結果を公開できます。`);
       }
-      if (visible && findRank.get(signature(run.lanes, true))) {
+      if (visible && findRank.get(signature(run.lanes))) {
         throw new GameError(409, 'このお題とプロンプトの組み合わせはすでにランキングにあります。');
       }
       run.published = visible;

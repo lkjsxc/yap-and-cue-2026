@@ -5,7 +5,8 @@ import { challenges, rules } from './challenges.js';
 import { GameError } from './game.js';
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
-const runPath = /^\/api\/runs\/([a-f0-9-]{36})(\/publish)?$/i;
+const runPath = /^\/api\/runs\/([a-f0-9-]{36})(?:\/(publish|events))?$/i;
+const terminalStates = new Set(['finished', 'failed', 'cancelled']);
 const staticTypes = new Map(Object.entries({ html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8',
   js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', svg: 'image/svg+xml',
   png: 'image/png', webp: 'image/webp', ico: 'image/x-icon', woff2: 'font/woff2', mp3: 'audio/mpeg' }));
@@ -14,6 +15,42 @@ const maxBody = 8192;
 function json(res, status, data) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(data));
+}
+
+function streamRun(res, initial, readRun, activeStreams) {
+  if (activeStreams.size >= 80) throw new GameError(503, '進捗を通常の通信で取得します。');
+  activeStreams.add(res);
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Accel-Buffering': 'no',
+  });
+  let previous;
+  let writtenAt = Date.now();
+  let timer;
+  const send = (run) => {
+    const snapshot = JSON.stringify(run);
+    if (snapshot !== previous) {
+      res.write(`event: run\ndata: ${snapshot}\n\n`);
+      previous = snapshot;
+      writtenAt = Date.now();
+    } else if (Date.now() - writtenAt >= 12_000) {
+      res.write(': keep-alive\n\n');
+      writtenAt = Date.now();
+    }
+    if (terminalStates.has(run.state) || res.writableLength > 65_536) res.end();
+  };
+  res.once('close', () => {
+    activeStreams.delete(res);
+    clearInterval(timer);
+  });
+  send(initial);
+  if (res.writableEnded) return;
+  timer = setInterval(() => {
+    if (res.writableEnded) return;
+    try { send(readRun()); } catch { res.end(); }
+  }, 80);
+  timer.unref();
 }
 
 async function body(req) {
@@ -61,6 +98,7 @@ function loadLimiter() {
 
 export function createHttp({ game, webRoot, origin, proxyAddress, ready, onError = console.error }) {
   const limit = loadLimiter();
+  const activeStreams = new Set();
   return createServer({ requestTimeout: 12_000, headersTimeout: 8_000, keepAliveTimeout: 5_000 }, async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -89,10 +127,11 @@ export function createHttp({ game, webRoot, origin, proxyAddress, ready, onError
       }
       const match = runPath.exec(pathname);
       if (match && uuid.test(match[1])) {
-        const [, id, publish] = match;
-        if (!publish && method === 'GET') return json(res, 200, game.get(id));
-        if (!publish && method === 'DELETE') return json(res, 200, game.cancel(id));
-        if (publish && (method === 'POST' || method === 'DELETE')) return json(res, 200, game.publish(id, method === 'POST'));
+        const [, id, action] = match;
+        if (!action && method === 'GET') return json(res, 200, game.get(id));
+        if (!action && method === 'DELETE') return json(res, 200, game.cancel(id));
+        if (action === 'events' && method === 'GET') return streamRun(res, game.get(id), () => game.get(id), activeStreams);
+        if (action === 'publish' && (method === 'POST' || method === 'DELETE')) return json(res, 200, game.publish(id, method === 'POST'));
       }
       if ((method === 'GET' || method === 'HEAD') && !pathname.startsWith('/api/')) {
         const file = pathname === '/' ? 'index.html' : pathname.slice(1);
