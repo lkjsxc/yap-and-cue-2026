@@ -1,0 +1,4 @@
+.runtime/
+var/
+node_modules/
+*.sqlite*
