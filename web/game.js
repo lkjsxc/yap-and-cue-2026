@@ -68,6 +68,9 @@
     el.ending.textContent = c.text;
     el.cap.textContent = `最大 ${num(c.maxTokens)} トークン・1トークン1点`;
     el.prompt.maxLength = maxChars();
+    // The server's system prompt lands on an ending only when asked and stops early unless asked for length,
+    // so the example asks for both.
+    el.prompt.placeholder = `例：猫の一日について長い物語を書いてください。最後の文は「${c.text}」で終えてください。`;
     refresh();
   }
 
@@ -106,8 +109,11 @@
   }
 
   // ---------- answer ----------
-  function paintAnswer(run) {
+  function paintAnswer(run, previous) {
     const answer = run.answer || '';
+    const box = el.text;
+    // Follow the stream unless the reader has scrolled up inside the answer to reread.
+    const follow = !previous || box.scrollTop + box.clientHeight >= box.scrollHeight - 32;
     el.text.textContent = '';
     el.text.classList.toggle('waiting', run.state === 'queued');
     if (run.state === 'queued') {
@@ -132,6 +138,13 @@
     // A run cancelled or failed before its first token has no answer to show, only the verdict line.
     el.text.hidden = !answer && (run.state === 'cancelled' || run.state === 'failed');
     el.text.classList.toggle('live', run.state === 'running' || (active(run) && run.state !== 'queued'));
+    const mark = box.querySelector('mark');
+    if (run.state === 'finished' && (!previous || active(previous)) && mark) {
+      // Land on the highlighted cue: the last words for a hit, the spot mid-answer for 惜しい.
+      box.scrollTop = resultOf(run) === 'hit' ? box.scrollHeight : Math.max(0, mark.offsetTop - box.clientHeight / 2);
+    } else if (follow) {
+      box.scrollTop = box.scrollHeight;
+    }
   }
 
   function paintTokens(run) {
@@ -145,10 +158,7 @@
     of.className = 'of';
     // Live: how far toward the cap. Done: the verdict, so a long answer never hides the score below the fold.
     if (cap && active(run)) of.textContent = ` / ${num(cap)}`;
-    else if (run.state === 'finished') of.textContent = { hit: `・的中 +${num(run.score)}点`, near: `・惜しい +${num(run.score)}点`, miss: '・はずれ 0点' }[resultOf(run)];
     if (of.textContent) el.tokens.append(of);
-    el.tokens.classList.toggle('hit', run.state === 'finished' && resultOf(run) === 'hit');
-    el.tokens.classList.toggle('near', run.state === 'finished' && resultOf(run) === 'near');
   }
 
   function paintResult(run) {
@@ -158,25 +168,17 @@
     el.verdict.className = 'verdict';
     el.compare.hidden = true;
     el.compare.textContent = '';
-    if (run.state === 'finished' && resultOf(run) === 'hit') {
+    const result = run.state === 'finished' ? resultOf(run) : null;
+    if (result === 'hit') {
       el.verdict.textContent = `的中　+${num(run.score)}点`;
-    } else if (run.state === 'finished') {
-      const near = resultOf(run) === 'near';
-      el.verdict.classList.add(near ? 'near' : 'miss');
-      el.verdict.textContent = near ? `惜しい　+${num(run.score)}点` : 'はずれ　0点';
-      if (near) {
-        const why = document.createElement('span');
-        why.className = 'why';
-        why.textContent = 'お題は途中に出ましたが、最後ではありませんでした。';
-        el.verdict.append(why);
-      }
+    } else if (result) {
+      el.verdict.classList.add(result);
+      el.verdict.textContent = result === 'near' ? `惜しい　+${num(run.score)}点` : 'はずれ　0点';
+      // The cue is on screen above, so one line with the actual ending is enough to see how close it came.
       const tail = run.tail ?? [...(run.answer || '').trimEnd()].slice(-8).join('');
-      // Side by side so the player sees how close the answer came to the cue.
-      for (const [k, v] of [['お題', run.ending || state.challenge?.text || ''], ['答えの終わり', tail ? `…${tail}` : '（空でした）']]) {
-        const a = document.createElement('span'); a.className = 'k'; a.textContent = k;
-        const b = document.createElement('span'); b.className = 'v'; b.textContent = v;
-        el.compare.append(a, b);
-      }
+      const b = document.createElement('b');
+      b.textContent = tail ? `「…${tail}」` : '（空）';
+      el.compare.append(result === 'near' ? 'お題は途中に出ましたが、最後は' : 'お題は出ず、最後は', b, 'でした。');
       el.compare.hidden = false;
     } else if (run.state === 'cancelled') {
       el.verdict.classList.add('off');
@@ -239,15 +241,14 @@
     if (!previous) state.removed = false;
     state.run = run;
     el.answer.hidden = false;
-    el.answer.classList.toggle('streaming', active(run) && run.state !== 'queued');
     paintStatus(run, previous);
-    paintAnswer(run);
+    paintAnswer(run, previous);
     paintTokens(run);
     paintResult(run);
-    // When the answer starts, bring its head up so the stream is visible on a short phone screen.
-    if (active(run) && run.state !== 'queued' && previous?.state !== run.state) {
-      const top = el.answer.getBoundingClientRect().top;
-      if (top > innerHeight * 0.6) el.answer.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    // Play fits one screen on most phones; on a very short one, bring the answer up when it starts.
+    if (active(run) && run.state !== 'queued' && previous?.state !== run.state
+      && el.answer.getBoundingClientRect().bottom > innerHeight) {
+      el.answer.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     }
     if (!active(run)) {
       stopWatching();
@@ -483,7 +484,7 @@
     el.another.addEventListener('click', async () => { if (await nextChallenge()) forget(); el.prompt.focus(); });
     el.retry.addEventListener('click', () => {
       el.prompt.focus();
-      el.prompt.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      el.prompt.scrollIntoView({ block: 'nearest' });
     });
     el.cancel.addEventListener('click', cancel);
 
