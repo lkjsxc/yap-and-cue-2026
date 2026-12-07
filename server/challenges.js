@@ -21,3 +21,11 @@ export function randomChallenge(exclude) {
 export function hitsCue(answer, cue) {
   return answer.trimEnd().normalize('NFKC').endsWith(cue.normalize('NFKC'));
 }
+
+export function judgeAnswer(answer, cue, tokens) {
+  const text = answer.trimEnd().normalize('NFKC');
+  const ending = cue.normalize('NFKC');
+  if (text.endsWith(ending)) return { result: 'hit', hit: true, score: tokens };
+  if (ending && text.includes(ending)) return { result: 'near', hit: false, score: Math.max(1, Math.floor(tokens / 10)) };
+  return { result: 'miss', hit: false, score: 0 };
+}
