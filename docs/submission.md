@@ -32,6 +32,6 @@ AIに質問をひとつ送り、その答えの最後を、お題の言葉で終
 
 - [公開URL](https://yap-and-cue-2026.lkjsxc.com/)
 - [公開GitHubリポジトリ](https://github.com/lkjsxc/yap-and-cue-2026)
-- 音声付き紹介動画（MP4、16:9、1280×720、約1分51秒）
+- 音声付き紹介動画（MP4、16:9、1280×720、約1分39秒）
 
 応募先は所属に合ったフォームです。[公式ページ](https://progedu.github.io/webappcontest/2026/winter/index.html)
