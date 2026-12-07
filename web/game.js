@@ -19,7 +19,8 @@
     entries: $('entries'), boardEmpty: $('board-empty'),
   };
 
-  const state = { challenge: null, run: null, pending: null, stream: null, poll: 0, busy: false, edit: 0, removed: false };
+  // board: entry ids currently listed, or null before the first load.
+  const state = { challenge: null, run: null, pending: null, stream: null, poll: 0, busy: false, edit: 0, removed: false, board: null };
 
   // ---------- helpers ----------
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
@@ -199,7 +200,10 @@
     el.entry.hidden = !has;
     if (!has) return;
     if (state.removed) { el.entry.textContent = 'ランキングから消しました。'; return; }
-    el.entry.append('ランキングに載りました。');
+    // The board lists one row per ending and prompt, top 20; say so when this hit is not the row shown.
+    const at = state.board ? state.board.indexOf(run.entryId) : -1;
+    el.entry.append(!state.board ? 'ランキングに載りました。' : at >= 0 ? `ランキングの${at + 1}位に載りました。`
+      : 'ランキングに載りましたが、今は表示されていません（上位20件の外か、同じ質問でもっと高い記録があります）。');
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'text-button';
@@ -241,6 +245,8 @@
     if (!run || typeof run.id !== 'string') return;
     const previous = state.run?.id === run.id ? state.run : null;
     if (!previous) state.removed = false;
+    // A board loaded before this run finished cannot list it yet; wait for the reload that follows.
+    if (!active(run) && (!previous || active(previous))) state.board = null;
     state.run = run;
     el.answer.hidden = false;
     // Follow the stream unless the reader has scrolled up inside the answer to reread.
@@ -446,6 +452,8 @@
   async function loadBoard() {
     try {
       const { entries = [] } = await api('/api/leaderboard');
+      state.board = entries.slice(0, 20).map((entry) => entry.id);
+      if (state.run && !state.removed) paintEntry(state.run);
       el.entries.textContent = '';
       entries.slice(0, 20).forEach((entry, i) => {
         const li = document.createElement('li');
