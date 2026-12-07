@@ -171,3 +171,27 @@ test('HTTP exposes random cues and real progress, and a submission can be retrie
     await game.close();
   }
 });
+
+test('sends the ending-blind system prompt before the player prompt', async () => {
+  const { createInference, SYSTEM_PROMPT } = await import('../server/model.js');
+  let body;
+  const server = (await import('node:http')).createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      body = JSON.parse(Buffer.concat(chunks).toString());
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'はい。' }, finish_reason: null }] })}\n\n`);
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }], usage: { completion_tokens: 3 } })}\n\n`);
+      res.end('data: [DONE]\n\n');
+    });
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const infer = createInference(`http://127.0.0.1:${server.address().port}`);
+    const result = await infer({ prompt: '質問', runId: 'r', signal: new AbortController().signal, onText() {} });
+    assert.equal(result.answer, 'はい。');
+    assert.deepEqual(body.messages, [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: '質問' }]);
+    assert.deepEqual(challenges.filter(({ text }) => text.length >= 5 && SYSTEM_PROMPT.includes(text)), []);
+  } finally { server.close(); }
+});
