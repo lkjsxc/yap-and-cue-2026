@@ -1,39 +1,23 @@
 import { createHash } from 'node:crypto';
 import { rules } from './challenges.js';
 
-export function trialSeed(id, index) {
-  return createHash('sha256').update(`yap-cue-2026:${id}:${index}`).digest().readUInt32BE(0) & 0x7fffffff;
+function seedFor(id) {
+  return createHash('sha256').update(`yap-cue:${id}`).digest().readUInt32BE(0) & 0x7fffffff;
 }
 
-function textDeltas(line) {
-  if (!line.startsWith('data:')) return;
-  const data = line.slice(5).trim();
-  if (data === '[DONE]') return { done: true };
-  if (!data) return;
-  const event = JSON.parse(data);
-  if (event.error) throw new Error('Inference stream error');
-  const choice = event.choices?.[0];
-  return { text: choice?.delta?.content, stop: choice?.finish_reason != null };
-}
-
-export function createInference(endpoint, timeout = 30_000) {
-  return async ({ prompt, challengeId, index, signal, onText }) => {
+export function createInference(endpoint, timeout = 120_000) {
+  return async ({ prompt, runId, signal, onText }) => {
     const response = await fetch(new URL('/v1/chat/completions', endpoint), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
       body: JSON.stringify({
-        messages: [
-          { role: 'system', content: '指示に沿って短い日本語の返答を1つ書いてください。' },
-          { role: 'user', content: prompt },
-        ],
+        messages: [{ role: 'user', content: prompt }],
         stream: true,
+        stream_options: { include_usage: true },
+        timings_per_token: true,
         max_tokens: rules.maxTokens,
-        seed: trialSeed(challengeId, index),
-        temperature: 0.55,
-        top_k: 40,
-        top_p: 0.9,
-        repeat_penalty: 1.05,
+        seed: seedFor(runId),
       }),
     });
     if (!response.ok || !response.body) {
@@ -43,15 +27,27 @@ export function createInference(endpoint, timeout = 30_000) {
 
     let buffer = '';
     let answer = '';
-    let finished = false;
+    let tokens = 0;
+    let finalTokens;
+    let finishReason;
     const accept = (line) => {
-      const delta = textDeltas(line);
-      if (!delta) return;
-      if (delta.done || delta.stop) finished = true;
-      if (typeof delta.text === 'string' && delta.text) {
-        answer += delta.text;
-        if (answer.length > 4096) throw new Error('Oversized inference response');
-        onText(answer);
+      if (!line.startsWith('data:')) return;
+      const data = line.slice(5).trim();
+      if (!data || data === '[DONE]') return;
+      const event = JSON.parse(data);
+      if (event.error) throw new Error('Inference stream error');
+      const choice = event.choices?.[0];
+      const text = choice?.delta?.content;
+      const predicted = event.timings?.predicted_n;
+      if (choice?.finish_reason) finishReason = choice.finish_reason;
+      if (Number.isInteger(event.usage?.completion_tokens)) finalTokens = event.usage.completion_tokens;
+      if (typeof text === 'string' && text) answer += text;
+      if (answer.length > 65_536) throw new Error('Oversized inference response');
+      if (Number.isInteger(predicted) && predicted > tokens && predicted <= rules.maxTokens) {
+        tokens = predicted;
+        onText(answer, tokens);
+      } else if (typeof text === 'string' && text) {
+        onText(answer, tokens);
       }
     };
     for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
@@ -65,7 +61,9 @@ export function createInference(endpoint, timeout = 30_000) {
       if (buffer.length > 65_536) throw new Error('Oversized inference response line');
     }
     if (buffer) accept(buffer);
-    if (!finished) throw new Error('Incomplete inference response');
-    return answer;
+    if (!['stop', 'length'].includes(finishReason) || !Number.isInteger(finalTokens) || finalTokens < 0 || finalTokens > rules.maxTokens) {
+      throw new Error('Incomplete token usage or stop reason');
+    }
+    return { answer, tokens: finalTokens, capped: finishReason === 'length' };
   };
 }
