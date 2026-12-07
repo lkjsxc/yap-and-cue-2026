@@ -1,4 +1,4 @@
-/* yap&cue: one plain page. One color (ink blue) on paper. System fonts only. */
+/* yap&cue: one plain page. Ink on paper, one blue for actions and the cue. System fonts only. */
 :root {
   --paper: #fbfaf7;
   --ink: #1d1d1f;
@@ -6,6 +6,7 @@
   --line: #dcdad3;
   --blue: #24508f;
   --blue-soft: #e3eaf5;
+  --red: #a32020;
   font-family: system-ui, -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
   color: var(--ink);
   background: var(--paper);
@@ -20,26 +21,28 @@ h1, h2, p { margin: 0; }
 a { color: var(--blue); }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 2px; }
 
-main, .board {
-  width: min(100% - 2rem, 40rem);
-  margin-inline: auto;
-}
+main, .board { width: min(100% - 2rem, 40rem); margin-inline: auto; }
 main { padding-block: 1.25rem 2.5rem; }
 
-.head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+.head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 1rem; }
 .head h1 { font-size: 1.125rem; font-weight: 700; letter-spacing: 0.01em; }
-.head a { font-size: 0.875rem; }
+.today { color: var(--muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
 
-.rule { margin-top: 1rem; color: var(--muted); font-size: 0.9375rem; }
+.rule { margin-top: 0.75rem; color: var(--muted); font-size: 0.9375rem; }
+.label { display: block; font-size: 0.8125rem; font-weight: 400; color: var(--muted); }
 
-.cue { margin-top: 0.75rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1rem; }
-.ending { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.75rem; }
-.phrase { font-size: clamp(1.5rem, 6vw, 2rem); font-weight: 700; line-height: 1.4; }
-.points { color: var(--muted); font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
-.hint { flex-basis: 100%; color: var(--muted); font-size: 0.875rem; }
+.cue { margin-top: 1.25rem; }
+.ending { margin-top: 0.125rem; }
+/* The cue wears the same marker the hit answer's last words get, so the two read as one thing. */
+.phrase {
+  font-size: clamp(1.75rem, 8vw, 2.25rem);
+  font-weight: 700;
+  line-height: 1.35;
+  box-shadow: inset 0 -0.3em 0 var(--blue-soft);
+}
+.cue-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1rem; margin-top: 0.25rem; color: var(--muted); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 
 .ask { margin-top: 1.25rem; }
-.ask label { display: block; font-size: 0.875rem; color: var(--muted); }
 textarea {
   display: block;
   width: 100%;
@@ -55,15 +58,14 @@ textarea {
   resize: vertical;
   min-height: 5.5rem;
 }
+textarea::placeholder { color: #8d8d94; }
 textarea:focus-visible { outline: none; border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
 textarea:disabled { background: var(--paper); color: var(--muted); }
 
-.under { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem; margin-top: 0.375rem; }
-.example { color: var(--muted); font-size: 0.8125rem; }
-.count { color: var(--muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.count.over { color: #a32020; }
+.actions { display: flex; align-items: center; gap: 1.25rem; margin-top: 0.75rem; }
+.count { margin-left: auto; color: var(--muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.count.over { color: var(--red); }
 
-.actions { display: flex; align-items: center; gap: 1.25rem; margin-top: 0.875rem; }
 .go {
   min-height: 2.75rem;
   padding: 0 1.5rem;
@@ -71,15 +73,18 @@ textarea:disabled { background: var(--paper); color: var(--muted); }
   font-weight: 700;
   color: #fff;
   background: var(--blue);
-  border: 0;
+  border: 1px solid var(--blue);
   border-radius: 6px;
   cursor: pointer;
 }
 .go:hover:not(:disabled) { background: #1c4176; }
-.go:disabled { background: #9aa7ba; cursor: default; }
+.go:disabled { background: #9aa7ba; border-color: #9aa7ba; cursor: default; }
+.go.quiet { color: var(--blue); background: #fff; font-weight: 400; padding: 0 1rem; }
+.go.quiet:hover { background: var(--blue-soft); }
 
 .text-button {
-  padding: 0.25rem 0;
+  min-height: 2.75rem;
+  padding: 0;
   font: inherit;
   font-size: 0.875rem;
   color: var(--blue);
@@ -90,15 +95,21 @@ textarea:disabled { background: var(--paper); color: var(--muted); }
   cursor: pointer;
 }
 .text-button:disabled { color: var(--muted); text-decoration: none; cursor: default; }
-.example .text-button { font-size: inherit; padding: 0; }
+.cue-meta .text-button, .entry .text-button { min-height: 0; }
 
-.status { min-height: 1.7em; margin-top: 0.5rem; color: var(--muted); font-size: 0.875rem; }
-.status a { margin-left: 0.5rem; }
+.status { min-height: 1.7em; margin-top: 0.375rem; color: var(--muted); font-size: 0.875rem; }
+.status strong { color: var(--ink); font-variant-numeric: tabular-nums; }
 
-.answer { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--line); }
-.answer h2 { font-size: 0.875rem; font-weight: 400; color: var(--muted); }
+.answer { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+/* The counter stays in view while a long answer streams past the bottom of a phone screen. */
+.answer-head { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding-block: 0.25rem; background: var(--paper); }
+.tokens { font-size: 0.9375rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tokens b { font-size: 1.25rem; }
+.tokens .of { color: var(--muted); font-size: 0.8125rem; }
+.tokens.hit .of { color: var(--blue); font-weight: 700; font-size: 0.9375rem; }
 .answer-text { margin-top: 0.375rem; white-space: pre-wrap; font-size: 1.0625rem; line-height: 1.8; min-height: 1.8em; }
-.answer-text mark { background: var(--blue-soft); color: inherit; box-shadow: inset 0 -2px 0 var(--blue); padding: 0 0.05em; }
+.answer-text.waiting { color: var(--muted); font-size: 0.9375rem; }
+.answer-text mark { background: none; color: inherit; font-weight: 700; box-shadow: inset 0 -0.3em 0 var(--blue-soft); }
 .answer-text.live::after {
   content: "";
   display: inline-block;
@@ -112,35 +123,39 @@ textarea:disabled { background: var(--paper); color: var(--muted); }
 }
 @keyframes caret { to { visibility: hidden; } }
 
-.verdict { margin-top: 0.75rem; font-weight: 700; }
-.verdict.miss { font-weight: 400; color: var(--muted); }
-.verdict .tail { font-weight: 700; color: var(--ink); }
+.result { margin-top: 1rem; }
+.verdict { font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.verdict.miss, .verdict.off { color: var(--muted); }
+.verdict.off { font-size: 1rem; font-weight: 400; }
+.compare { display: grid; grid-template-columns: max-content 1fr; gap: 0 0.75rem; margin-top: 0.375rem; font-size: 0.9375rem; }
+.compare .k { color: var(--muted); }
+.compare .v { font-weight: 700; white-space: pre-wrap; }
+.entry { margin-top: 0.5rem; color: var(--muted); font-size: 0.875rem; }
+.entry .text-button { margin-left: 0.75rem; }
+.again { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem; }
 
-.share { margin-top: 0.75rem; }
-.note { color: var(--muted); font-size: 0.8125rem; }
+.note { color: var(--muted); font-size: 0.8125rem; font-weight: 400; }
 
-.recent { margin-top: 2rem; font-size: 0.875rem; }
-.recent h2 { font-size: 0.875rem; font-weight: 700; }
-.recent h2 .note { font-weight: 400; margin-left: 0.25rem; }
-.recent-summary { margin-top: 0.125rem; }
-.recent-list { list-style: none; margin: 0.25rem 0 0; padding: 0; color: var(--muted); }
-.recent-list li { display: flex; justify-content: space-between; gap: 1rem; padding-block: 0.125rem; }
-.recent-list .score { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.recent-list .hit { color: var(--ink); }
+.mine { margin-top: 2rem; font-size: 0.875rem; }
+.mine h2 { font-size: 0.9375rem; }
+.mine h2 .note { margin-left: 0.25rem; }
+.mine-summary { margin-top: 0.125rem; font-variant-numeric: tabular-nums; }
+.mine-list { list-style: none; margin: 0.375rem 0 0; padding: 0; }
+.mine-list li { display: grid; grid-template-columns: 1fr auto; gap: 0 1rem; padding-block: 0.375rem; border-top: 1px solid var(--line); }
+.mine-list .score { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.mine-list .miss { color: var(--muted); }
+.mine-list .q { grid-column: 1 / -1; color: var(--muted); font-size: 0.8125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .board { padding-block: 1.5rem 3rem; border-top: 1px solid var(--line); }
 .board h2 { font-size: 1rem; }
-.board .note { margin-top: 0.25rem; }
+.board > .note { margin-top: 0.125rem; }
 .entries { list-style: none; margin: 0.75rem 0 0; padding: 0; }
-.entries li { display: grid; grid-template-columns: 2.5rem 1fr; gap: 0 0.5rem; padding-block: 0.625rem; border-bottom: 1px solid var(--line); font-size: 0.9375rem; }
+.entries li { display: grid; grid-template-columns: 2rem 1fr auto; gap: 0 0.5rem; padding-block: 0.625rem; border-bottom: 1px solid var(--line); font-size: 0.9375rem; }
 .entries .rank { color: var(--muted); font-variant-numeric: tabular-nums; }
-.entries .q { white-space: pre-wrap; }
-.entries .meta { grid-column: 2; color: var(--muted); font-size: 0.8125rem; }
-
-@media (max-width: 360px) {
-  .under { flex-direction: column; gap: 0.125rem; }
-  .actions { gap: 1rem; }
-}
+.entries .score { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.entries .q { grid-column: 2 / -1; white-space: pre-wrap; }
+.entries .meta { grid-column: 2 / -1; color: var(--muted); font-size: 0.8125rem; }
+.entries .top { grid-row: 1; grid-column: 2; }
 
 @media (prefers-reduced-motion: reduce) {
   .answer-text.live::after { animation: none; }

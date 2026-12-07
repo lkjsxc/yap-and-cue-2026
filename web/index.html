@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#fbfaf7">
-<meta name="description" content="AIの答えが、指定した言葉でちょうど終わるように質問する日本語のゲームです。">
+<meta name="description" content="AIにできるだけ長く話させて、最後をお題の言葉でぴったり終わらせる日本語のゲームです。">
 <title>yap&amp;cue</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="game.css">
@@ -15,53 +15,58 @@
 <main id="play">
   <header class="head">
     <h1>yap&amp;cue</h1>
-    <a href="#board">ランキング</a>
+    <p id="today" class="today"></p>
   </header>
 
-  <p class="rule">AIの答えが、この言葉でちょうど終わるように質問してください。</p>
+  <p class="rule">AIにできるだけ長く話させて、最後をこの言葉で終わらせてください。長く話すほど高得点です。</p>
 
-  <section class="cue" aria-label="お題">
-    <p class="ending"><span id="ending" class="phrase">読み込み中…</span><span id="points" class="points"></span></p>
-    <button type="button" id="shuffle" class="text-button" disabled>別のお題</button>
-    <p id="hint" class="hint" hidden></p>
+  <section class="cue" aria-labelledby="cue-label">
+    <h2 id="cue-label" class="label">お題</h2>
+    <p class="ending"><span id="ending" class="phrase">読み込み中…</span></p>
+    <p class="cue-meta"><span id="cap"></span><button type="button" id="next" class="text-button" disabled>次のお題</button></p>
   </section>
 
   <form id="ask" class="ask" novalidate>
-    <label for="prompt">質問</label>
-    <textarea id="prompt" name="prompt" rows="3" maxlength="160" autocomplete="off" spellcheck="false" aria-describedby="example count"></textarea>
-    <div class="under">
-      <p id="example" class="example">例：「と呼ばれています。」なら「世界で一番大きな国はなんと呼ばれていますか？」 <button type="button" id="try-example" class="text-button">この例で試す</button></p>
-      <span id="count" class="count">0/160</span>
-    </div>
+    <label for="prompt" class="label">AIへの質問</label>
+    <textarea id="prompt" name="prompt" rows="3" maxlength="200" autocomplete="off" spellcheck="false"
+      placeholder="世界で一番大きな国はなんと呼ばれていますか？" aria-describedby="count status"></textarea>
     <div class="actions">
-      <button type="submit" id="go" class="go" disabled>AIに聞く</button>
+      <button type="submit" id="go" class="go" disabled>送る</button>
       <button type="button" id="cancel" class="text-button" hidden>取り消す</button>
+      <span id="count" class="count">0/200</span>
     </div>
     <p id="status" class="status" role="status" aria-live="polite"></p>
   </form>
 
   <section id="answer" class="answer" aria-labelledby="answer-label" hidden>
-    <h2 id="answer-label">AIの答え</h2>
+    <div class="answer-head">
+      <h2 id="answer-label" class="label">AIの答え</h2>
+      <p id="tokens" class="tokens" aria-live="off"></p>
+    </div>
     <p id="answer-text" class="answer-text"></p>
-    <p id="verdict" class="verdict" hidden></p>
-    <div id="share" class="share" hidden>
-      <p id="share-note" class="note"></p>
-      <button type="button" id="publish" class="text-button"></button>
+    <div id="result" class="result" hidden>
+      <p id="verdict" class="verdict" role="status"></p>
+      <p id="compare" class="compare" hidden></p>
+      <p id="entry" class="entry" hidden></p>
+      <div class="again">
+        <button type="button" id="retry" class="go quiet">同じお題でもう一回</button>
+        <button type="button" id="another" class="go quiet">次のお題</button>
+      </div>
     </div>
   </section>
 
-  <section id="recent" class="recent" aria-labelledby="recent-title" hidden>
-    <h2 id="recent-title">直近5回<span class="note">（この端末だけに保存）</span></h2>
-    <p id="recent-summary" class="recent-summary"></p>
-    <ol id="recent-list" class="recent-list"></ol>
+  <section id="mine" class="mine" aria-labelledby="mine-title" hidden>
+    <h2 id="mine-title">自分の記録<span class="note">（この端末だけ）</span></h2>
+    <p id="mine-summary" class="mine-summary"></p>
+    <ol id="mine-list" class="mine-list"></ol>
   </section>
 </main>
 
 <section id="board" class="board" aria-labelledby="board-title">
   <h2 id="board-title">ランキング</h2>
-  <p class="note">公開を選んだ結果だけが載ります。名前は出ません。</p>
+  <p class="note">お題で終われた答えの上位20件。名前は出ません。</p>
   <ol id="entries" class="entries"></ol>
-  <p id="board-empty" class="note" hidden>まだ公開された結果はありません。</p>
+  <p id="board-empty" class="note" hidden>まだ誰も的中していません。最初の1件になれます。</p>
 </section>
 </body>
 </html>

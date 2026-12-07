@@ -1,38 +1,35 @@
-/* yap&cue browser client: one challenge, one prompt, one answer. */
+/* yap&cue browser client: one ending, one prompt, one streamed answer. */
 'use strict';
 (() => {
-  const RUN_KEY = 'yapcue.run.v2';
-  // The four-lane client stored these; those runs are not one-challenge results, so drop them.
-  const OLD_KEYS = ['yapcue.activeRun', 'yapcue.draft'];
-  const RECENT_KEY = 'yapcue.recent.v1';
-  // The owner's question first, then the answer-shape request that hit on the local model (concierge, 2026-12-07).
-  const EXAMPLE = { phrase: 'と呼ばれています。',
-    prompt: '世界で一番大きな国はなんと呼ばれていますか？\n答えを「ロシアと呼ばれています。」のような形で書いてください。' };
-  const ACTIVE = new Set(['queued', 'running']);
-  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const RUN_KEY = 'yapcue.run.v3';
+  const MINE_KEY = 'yapcue.mine.v1';
+  // Earlier clients stored these; their runs belong to retired rules, so drop them.
+  const OLD_KEYS = { session: ['yapcue.activeRun', 'yapcue.draft', 'yapcue.run.v2'], local: ['yapcue.recent.v1'] };
+  const TERMINAL = new Set(['finished', 'cancelled', 'failed']);
+  const EVENTS = ['queued', 'token', 'finished', 'cancelled', 'failed'];
 
   const $ = (id) => document.getElementById(id);
   const el = {
-    ending: $('ending'), points: $('points'), shuffle: $('shuffle'), hint: $('hint'),
-    form: $('ask'), prompt: $('prompt'), count: $('count'), example: $('example'), tryExample: $('try-example'),
-    go: $('go'), cancel: $('cancel'), status: $('status'),
-    answer: $('answer'), text: $('answer-text'), verdict: $('verdict'),
-    share: $('share'), shareNote: $('share-note'), publish: $('publish'),
+    today: $('today'), ending: $('ending'), cap: $('cap'), next: $('next'),
+    form: $('ask'), prompt: $('prompt'), count: $('count'), go: $('go'), cancel: $('cancel'), status: $('status'),
+    answer: $('answer'), tokens: $('tokens'), text: $('answer-text'),
+    result: $('result'), verdict: $('verdict'), compare: $('compare'), entry: $('entry'),
+    retry: $('retry'), another: $('another'),
+    mine: $('mine'), mineSummary: $('mine-summary'), mineList: $('mine-list'),
     entries: $('entries'), boardEmpty: $('board-empty'),
-    recent: $('recent'), recentSummary: $('recent-summary'), recentList: $('recent-list'),
   };
 
-  const state = {
-    challenges: [], rules: { maxPromptChars: 160 }, challenge: null,
-    run: null, pending: null, stream: null, poll: 0, busy: false,
-  };
+  const state = { challenge: null, run: null, pending: null, stream: null, poll: 0, busy: false, edit: 0, removed: false };
 
   // ---------- helpers ----------
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
     : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) =>
       (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16)));
   const chars = (s) => [...s].length;
-  const store = (fn) => { try { return fn(sessionStorage); } catch { return null; } };
+  const num = (n) => Number(n || 0).toLocaleString('ja-JP');
+  const session = (fn) => { try { return fn(sessionStorage); } catch { return null; } };
+  const active = (run) => Boolean(run) && !TERMINAL.has(run.state);
+  const maxChars = () => state.challenge?.maxPromptChars || 200;
 
   async function api(path, options = {}) {
     const res = await fetch(path, { ...options, headers: { Accept: 'application/json', ...options.headers } });
@@ -45,210 +42,201 @@
     return data;
   }
 
-  function setStatus(message, link) {
-    el.status.textContent = message;
-    if (link) {
-      const a = document.createElement('a');
-      a.href = link.href;
-      a.textContent = link.text;
-      el.status.append(a);
+  const ago = (iso) => {
+    const t = Date.parse(iso);
+    if (Number.isNaN(t)) return '';
+    const s = Math.max(0, (Date.now() - t) / 1000);
+    if (s < 60) return 'たった今';
+    if (s < 3600) return `${Math.floor(s / 60)}分前`;
+    if (s < 86400) return `${Math.floor(s / 3600)}時間前`;
+    return `${Math.floor(s / 86400)}日前`;
+  };
+
+  function setStatus(...parts) {
+    el.status.textContent = '';
+    for (const p of parts) {
+      if (typeof p === 'string') el.status.append(p);
+      else { const b = document.createElement('strong'); b.textContent = p.strong; el.status.append(b); }
     }
   }
 
-  // ---------- challenge ----------
+  // ---------- ending ----------
   function showChallenge(c) {
     state.challenge = c;
-    el.ending.textContent = `「${c.phrase}」`;
-    el.points.textContent = `${c.points}点`;
-    el.hint.textContent = c.hint ? `ヒント：${c.hint}` : '';
-    el.hint.hidden = !c.hint;
+    el.ending.textContent = c.text;
+    el.cap.textContent = `最大 ${num(c.maxTokens)} トークン・1トークン1点`;
+    el.prompt.maxLength = maxChars();
     refresh();
   }
 
-  function randomChallenge() {
-    const pool = state.challenges.filter((c) => c !== state.challenge);
-    return pool[Math.floor(Math.random() * pool.length)] || state.challenge;
+  async function nextChallenge() {
+    el.next.disabled = true;
+    el.another.disabled = true;
+    try {
+      const q = state.challenge ? `?exclude=${encodeURIComponent(state.challenge.id)}` : '';
+      showChallenge(await api(`/api/challenges/random${q}`));
+      return true;
+    } catch {
+      setStatus('お題を読み込めませんでした。少し待ってからもう一度押してください。');
+      return false;
+    } finally {
+      el.another.disabled = false;
+      refresh();
+    }
   }
 
   // ---------- form state ----------
-  const active = () => state.busy || (state.run && ACTIVE.has(state.run.state));
-
   function refresh() {
     const n = chars(el.prompt.value.trim());
-    const max = state.rules.maxPromptChars;
+    const max = maxChars();
     el.count.textContent = `${chars(el.prompt.value)}/${max}`;
     el.count.classList.toggle('over', n > max);
-    const running = active();
-    // One answer per submission; a settled question can be asked again for a fresh try.
-    el.go.disabled = running || !state.challenge || n === 0 || n > max;
-    el.go.textContent = running ? '生成中…' : 'AIに聞く';
-    el.prompt.disabled = Boolean(running);
-    el.shuffle.disabled = running || state.challenges.length < 2;
-    el.tryExample.disabled = Boolean(running);
-    el.cancel.hidden = !(state.run && ACTIVE.has(state.run.state));
+    const run = state.run;
+    const queued = run?.state === 'queued';
+    const generating = active(run) && !queued;
+    // While queued the prompt stays editable and is saved to the waiting run; once generation starts it is fixed.
+    el.prompt.disabled = state.busy || generating;
+    el.go.hidden = queued;
+    el.go.disabled = state.busy || active(run) || !state.challenge || n === 0 || n > max;
+    el.go.textContent = state.busy ? '送信中…' : generating ? '生成中…' : '送る';
+    el.cancel.hidden = !active(run);
+    el.next.disabled = state.busy || active(run);
   }
 
-  // ---------- answer rendering ----------
-  const reveal = { target: '', shown: 0, frame: 0, settled: false };
-
-  function paintAnswer() {
-    const run = state.run;
-    const lane = run?.lanes?.[0];
-    const trial = lane?.trials?.[0];
-    const full = reveal.target;
-    const shown = [...full].slice(0, reveal.shown).join('');
-    const done = reveal.shown >= chars(full);
+  // ---------- answer ----------
+  function paintAnswer(run) {
+    const answer = run.answer || '';
     el.text.textContent = '';
-    if (done && reveal.settled && trial?.hit) {
-      const body = full.trimEnd();
-      const cut = body.length - lane.phrase.length;
-      el.text.append(body.slice(0, cut));
+    el.text.classList.toggle('waiting', run.state === 'queued');
+    if (run.state === 'queued') {
+      el.text.textContent = '順番が来たら、ここに答えが出てきます。';
+    } else if (run.state === 'finished' && run.hit) {
+      const body = answer.trimEnd();
+      const cut = [...body].length - chars(run.ending || state.challenge?.text || '');
+      const head = [...body].slice(0, Math.max(0, cut)).join('');
       const mark = document.createElement('mark');
-      mark.textContent = body.slice(cut);
-      el.text.append(mark, full.slice(body.length));
+      mark.textContent = [...body].slice(Math.max(0, cut)).join('');
+      el.text.append(head, mark);
     } else {
-      el.text.textContent = shown;
+      el.text.textContent = answer;
     }
-    const live = !(done && reveal.settled);
-    el.text.classList.toggle('live', live && !(run && run.state === 'queued' && !full));
-    if (done && reveal.settled) showVerdict();
+    // A run cancelled or failed before its first token has no answer to show, only the verdict line.
+    el.text.hidden = !answer && (run.state === 'cancelled' || run.state === 'failed');
+    el.text.classList.toggle('live', run.state === 'running' || (active(run) && run.state !== 'queued'));
   }
 
-  function step() {
-    reveal.frame = 0;
-    const total = chars(reveal.target);
-    if (reveal.shown >= total) return paintAnswer();
-    // Catch up within ~0.4s whatever the backlog, so a fast finish still reads as generation.
-    reveal.shown = Math.min(total, reveal.shown + Math.max(1, Math.ceil((total - reveal.shown) / 24)));
-    paintAnswer();
-    reveal.frame = requestAnimationFrame(step);
+  function paintTokens(run) {
+    const cap = state.challenge?.maxTokens;
+    el.tokens.textContent = '';
+    if (run.state === 'queued' || (!run.tokens && TERMINAL.has(run.state) && run.state !== 'finished')) return;
+    const b = document.createElement('b');
+    b.textContent = num(run.tokens);
+    el.tokens.append(b, ' トークン');
+    const of = document.createElement('span');
+    of.className = 'of';
+    // Live: how far toward the cap. Done: the verdict, so a long answer never hides the score below the fold.
+    if (cap && active(run)) of.textContent = ` / ${num(cap)}`;
+    else if (run.state === 'finished') of.textContent = run.hit ? `・的中 +${num(run.score)}点` : '・はずれ 0点';
+    if (of.textContent) el.tokens.append(of);
+    el.tokens.classList.toggle('hit', run.state === 'finished' && Boolean(run.hit));
   }
 
-  function setAnswer(text, settled) {
-    const prefix = text.startsWith(reveal.target);
-    reveal.target = text;
-    reveal.settled = settled;
-    if (!prefix || reduceMotion.matches) reveal.shown = chars(text);
-    if (!reveal.frame) step();
-  }
-
-  function resetAnswer() {
-    cancelAnimationFrame(reveal.frame);
-    Object.assign(reveal, { target: '', shown: 0, frame: 0, settled: false });
-    el.text.textContent = '';
-    el.verdict.hidden = true;
-    el.share.hidden = true;
-  }
-
-  function showVerdict() {
-    const run = state.run;
-    const lane = run.lanes[0];
-    const trial = lane.trials[0];
-    el.verdict.textContent = '';
+  function paintResult(run) {
+    const done = TERMINAL.has(run.state);
+    el.result.hidden = !done;
+    if (!done) return;
     el.verdict.className = 'verdict';
-    if (run.state === 'finished' && trial.hit) {
-      el.verdict.textContent = `「${lane.phrase}」で終わりました。+${lane.points}点`;
+    el.compare.hidden = true;
+    el.compare.textContent = '';
+    if (run.state === 'finished' && run.hit) {
+      el.verdict.textContent = `的中　+${num(run.score)}点`;
     } else if (run.state === 'finished') {
       el.verdict.classList.add('miss');
-      const body = trial.text.trimEnd();
-      const tail = [...body].slice(-Math.max(chars(lane.phrase), 6)).join('');
-      if (body) {
-        // The tail is set off by weight, not brackets, because answers often end in their own 「」.
-        el.verdict.append('お題の言葉で終わりませんでした。0点', document.createElement('br'), '答えの終わり：');
-        const b = document.createElement('span');
-        b.className = 'tail';
-        b.textContent = tail;
-        el.verdict.append(b);
-      } else {
-        el.verdict.textContent = '答えが空でした。0点';
+      el.verdict.textContent = 'はずれ　0点';
+      const tail = run.tail ?? [...(run.answer || '').trimEnd()].slice(-8).join('');
+      // Side by side so the player sees how close the answer came to the cue.
+      for (const [k, v] of [['お題', run.ending || state.challenge?.text || ''], ['答えの終わり', tail ? `…${tail}` : '（空でした）']]) {
+        const a = document.createElement('span'); a.className = 'k'; a.textContent = k;
+        const b = document.createElement('span'); b.className = 'v'; b.textContent = v;
+        el.compare.append(a, b);
       }
+      el.compare.hidden = false;
     } else if (run.state === 'cancelled') {
-      el.verdict.classList.add('miss');
+      el.verdict.classList.add('off');
       el.verdict.textContent = '取り消しました。';
     } else {
-      el.verdict.classList.add('miss');
-      el.verdict.textContent = run.error || '生成が止まりました。もう一度お試しください。';
+      el.verdict.classList.add('off');
+      el.verdict.textContent = run.error || '生成が止まりました。もう一度送ってください。';
     }
-    el.verdict.hidden = false;
-    showShare();
+    paintEntry(run);
   }
 
-  function showShare() {
-    const run = state.run;
-    const can = run.state === 'finished' && run.score > 0;
-    el.share.hidden = !can;
-    if (!can) return;
-    el.shareNote.textContent = run.published
-      ? 'ランキングに公開中です。'
-      : '公開すると、この質問・お題・点数・日時がランキングに載り、誰でも見られます。名前は出ません。';
-    el.publish.textContent = run.published ? '公開をやめる' : 'ランキングに公開する';
+  function paintEntry(run) {
+    el.entry.textContent = '';
+    // Only a hit with a removal key has a ranking row this browser may take down.
+    const has = run.state === 'finished' && run.hit && run.entryId && run.removalKey;
+    el.entry.hidden = !has;
+    if (!has) return;
+    if (state.removed) { el.entry.textContent = 'ランキングから消しました。'; return; }
+    el.entry.append('ランキングに載りました。');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'text-button';
+    b.textContent = '載せたくない場合は消す';
+    b.addEventListener('click', () => removeEntry(run, b));
+    el.entry.append(b);
   }
 
-  // ---------- recent plays (this device only; nothing is sent) ----------
-  function readRecent() {
+  async function removeEntry(run, button) {
+    button.disabled = true;
     try {
-      const list = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
-      return Array.isArray(list) ? list.filter((r) => r && typeof r.id === 'string').slice(0, 5) : [];
-    } catch { return []; }
+      await api(`/api/leaderboard/${encodeURIComponent(run.entryId)}`, {
+        method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ removalKey: run.removalKey }),
+      });
+      state.removed = true;
+      paintEntry(run);
+      el.retry.focus();
+      loadBoard();
+    } catch (error) {
+      button.disabled = false;
+      el.entry.append(` ${error.message}`);
+    }
   }
 
-  function recordRecent(run) {
-    // Only finished one-challenge runs count; cancelled or failed runs are not plays.
-    if (run.state !== 'finished' || run.lanes.length !== 1) return;
-    const list = readRecent();
-    if (list.some((r) => r.id === run.id)) return;
-    const lane = run.lanes[0];
-    list.unshift({ id: run.id, phrase: lane.phrase, score: run.score, hit: Boolean(lane.trials?.[0]?.hit), at: run.createdAt });
-    try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 5))); } catch { /* storage unavailable */ }
-    showRecent();
-  }
-
-  function showRecent() {
-    const list = readRecent();
-    // Nothing to show before the first finished play on this device.
-    el.recent.hidden = list.length === 0;
-    if (!list.length) return;
-    const hits = list.filter((r) => r.hit).length;
-    const best = Math.max(...list.map((r) => Number(r.score) || 0));
-    el.recentSummary.textContent = `的中 ${hits}/${list.length}　最高 ${best}点`;
-    el.recentList.textContent = '';
-    for (const r of list) {
-      const li = document.createElement('li');
-      if (r.hit) li.className = 'hit';
-      const phrase = document.createElement('span');
-      phrase.textContent = `「${r.phrase}」`;
-      const score = document.createElement('span');
-      score.className = 'score';
-      score.textContent = r.hit ? `${r.score}点` : '外れ 0点';
-      li.append(phrase, score);
-      el.recentList.append(li);
+  function paintStatus(run, previous) {
+    if (run.state === 'queued') {
+      const n = Number(run.queuePosition) || 0;
+      setStatus(...(n > 0 ? ['順番待ち：あと', { strong: `${n}人` }, '。待つ間も質問を直せます。'] : ['まもなく始まります。']));
+    } else if (active(run)) {
+      if (previous?.state !== run.state) setStatus('生成しています。終わるまで質問は変えられません。');
+    } else if (!previous || active(previous)) {
+      setStatus('');
     }
   }
 
   // ---------- run lifecycle ----------
   function apply(run) {
-    if (!run || !Array.isArray(run.lanes) || run.lanes.length !== 1) return;
-    const previous = state.run;
+    if (!run || typeof run.id !== 'string') return;
+    const previous = state.run?.id === run.id ? state.run : null;
+    if (!previous) state.removed = false;
     state.run = run;
-    const lane = run.lanes[0];
-    const trial = lane.trials?.[0] || { text: '' };
-    if (!state.challenge || state.challenge.id !== lane.challengeId) {
-      showChallenge(state.challenges.find((c) => c.id === lane.challengeId)
-        || { id: lane.challengeId, phrase: lane.phrase, points: lane.points, hint: '' });
-    }
     el.answer.hidden = false;
-    const terminal = !ACTIVE.has(run.state);
-    if (run.state === 'queued') {
-      setStatus(run.queuePosition > 0 ? `順番待ち：${run.queuePosition}番目` : '順番待ち', { href: '#board', text: '待つ間にランキングを見る' });
-    } else if (run.state === 'running') {
-      if (previous?.state !== 'running') setStatus('生成中');
-    } else if (!previous || ACTIVE.has(previous.state)) {
-      setStatus('');
+    paintStatus(run, previous);
+    paintAnswer(run);
+    paintTokens(run);
+    paintResult(run);
+    // When the answer starts, bring its head up so the stream is visible on a short phone screen.
+    if (active(run) && run.state !== 'queued' && previous?.state !== run.state) {
+      const top = el.answer.getBoundingClientRect().top;
+      if (top > innerHeight * 0.6) el.answer.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     }
-    setAnswer(trial.text || '', terminal);
-    if (terminal) {
+    if (!active(run)) {
       stopWatching();
-      recordRecent(run);
+      record(run);
+      if (previous && active(previous)) {
+        refreshSide();
+      }
     }
     refresh();
   }
@@ -263,31 +251,30 @@
   function watch(id) {
     stopWatching();
     if (!('EventSource' in window)) return pollSoon(id);
-    const es = new EventSource(`/api/runs/${id}/events`);
+    const es = new EventSource(`/api/runs/${encodeURIComponent(id)}/events`);
     state.stream = es;
-    es.addEventListener('run', (event) => {
-      try { apply(JSON.parse(event.data)); } catch { /* ignore a malformed frame */ }
-    });
+    const onFrame = (event) => { try { apply(JSON.parse(event.data)); } catch { /* skip a malformed frame */ } };
+    for (const name of EVENTS) es.addEventListener(name, onFrame);
     es.onerror = () => {
       if (state.stream !== es) return;
       es.close();
       state.stream = null;
-      if (state.run && ACTIVE.has(state.run.state)) pollSoon(id);
+      if (active(state.run)) pollSoon(id);
     };
   }
 
   function pollSoon(id) {
     clearTimeout(state.poll);
-    const delay = state.run?.state === 'running' ? 200 : 1000;
+    const delay = state.run?.state === 'queued' ? 1000 : 250;
     state.poll = setTimeout(async () => {
       try {
-        const run = await api(`/api/runs/${id}`);
+        const run = await api(`/api/runs/${encodeURIComponent(id)}`);
         apply(run);
-        if (ACTIVE.has(run.state)) pollSoon(id);
+        if (active(run)) pollSoon(id);
       } catch (error) {
         if (error.status === 404) return forget();
         // Keep the answer on screen; say the connection wobbled and keep trying.
-        setStatus('接続が不安定です。再接続しています…');
+        setStatus('接続が不安定です。つなぎ直しています…');
         state.poll = setTimeout(() => pollSoon(id), 1500);
       }
     }, delay);
@@ -295,10 +282,9 @@
 
   function forget() {
     stopWatching();
-    store((s) => s.removeItem(RUN_KEY));
+    session((s) => s.removeItem(RUN_KEY));
     state.run = null;
     el.answer.hidden = true;
-    resetAnswer();
     setStatus('');
     refresh();
   }
@@ -306,7 +292,7 @@
   async function submit(event) {
     event.preventDefault();
     const prompt = el.prompt.value.trim();
-    if (el.go.disabled || !prompt) return;
+    if (el.go.disabled || el.go.hidden || !prompt) return;
     const challengeId = state.challenge.id;
     // Reuse the key when the same request is retried after a lost response.
     const same = state.pending && state.pending.challengeId === challengeId && state.pending.prompt === prompt;
@@ -315,83 +301,146 @@
     state.busy = true;
     stopWatching();
     state.run = null;
-    resetAnswer();
     el.answer.hidden = true;
-    setStatus('送信中…');
+    setStatus('送信しています…');
     refresh();
     try {
       const run = await api('/api/runs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
-        body: JSON.stringify({ lanes: [{ challengeId, prompt }] }),
+        body: JSON.stringify({ challengeId, prompt }),
       });
       state.pending = null;
       state.busy = false;
-      store((s) => s.setItem(RUN_KEY, run.id));
+      session((s) => s.setItem(RUN_KEY, run.id));
       apply(run);
-      if (ACTIVE.has(run.state)) watch(run.id);
+      if (active(run)) watch(run.id);
     } catch (error) {
       state.busy = false;
       if (error.status) state.pending = null;
-      setStatus(error.status ? error.message : '送信できませんでした。通信を確認して、もう一度押してください。');
+      setStatus(error.status ? error.message : '送れませんでした。通信を確かめて、もう一度押してください。');
       refresh();
     }
   }
 
+  // Edits made while waiting go to the queued run, so the newest wording is what the model reads.
+  function scheduleEdit() {
+    clearTimeout(state.edit);
+    const run = state.run;
+    if (run?.state !== 'queued') return;
+    state.edit = setTimeout(async () => {
+      const prompt = el.prompt.value.trim();
+      if (!prompt || chars(prompt) > maxChars() || state.run?.id !== run.id || state.run.state !== 'queued') return;
+      try {
+        apply(await api(`/api/runs/${encodeURIComponent(run.id)}`, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }),
+        }));
+      } catch (error) {
+        if (error.status === 409) {
+          setStatus('もう生成が始まったので、送った時点の質問で答えています。');
+          const current = state.run;
+          if (current?.prompt) el.prompt.value = current.prompt;
+          refresh();
+        } else {
+          setStatus('直した質問を保存できませんでした。');
+        }
+      }
+    }, 500);
+  }
+
   async function cancel() {
     const run = state.run;
-    if (!run || !ACTIVE.has(run.state)) return;
+    if (!active(run)) return;
     el.cancel.disabled = true;
     try {
-      apply(await api(`/api/runs/${run.id}`, { method: 'DELETE' }));
+      apply(await api(`/api/runs/${encodeURIComponent(run.id)}`, { method: 'DELETE' }));
     } catch (error) {
       setStatus(error.message || '取り消せませんでした。');
     } finally {
       el.cancel.disabled = false;
-      if (!el.cancel.hidden) el.cancel.focus(); else el.prompt.focus();
+      el.prompt.focus();
     }
   }
 
-  async function togglePublish() {
-    const run = state.run;
-    if (!run) return;
-    el.publish.disabled = true;
+  // ---------- my record (this browser only; nothing is sent) ----------
+  function readMine() {
     try {
-      const next = await api(`/api/runs/${run.id}/publish`, { method: run.published ? 'DELETE' : 'POST' });
-      state.run = next;
-      showShare();
-      loadBoard();
-    } catch (error) {
-      el.shareNote.textContent = error.message;
-    } finally {
-      el.publish.disabled = false;
-      el.publish.focus();
+      const m = JSON.parse(localStorage.getItem(MINE_KEY) || 'null');
+      if (m && Array.isArray(m.recent)) return { plays: m.plays | 0, hits: m.hits | 0, best: m.best | 0, recent: m.recent.slice(0, 5) };
+    } catch { /* unreadable: start over */ }
+    return { plays: 0, hits: 0, best: 0, recent: [] };
+  }
+
+  function record(run) {
+    // A play is a finished answer; cancelled or failed runs never reached a verdict.
+    if (run.state !== 'finished') return;
+    const m = readMine();
+    if (m.recent.some((r) => r.id === run.id)) return;
+    const score = run.hit ? Number(run.score) || 0 : 0;
+    m.plays += 1;
+    if (run.hit) m.hits += 1;
+    m.best = Math.max(m.best, score);
+    m.recent.unshift({ id: run.id, ending: run.ending || state.challenge?.text || '', prompt: run.prompt || '', hit: Boolean(run.hit), score });
+    m.recent = m.recent.slice(0, 5);
+    try { localStorage.setItem(MINE_KEY, JSON.stringify(m)); } catch { /* storage unavailable */ }
+    showMine();
+  }
+
+  function showMine() {
+    const m = readMine();
+    // Nothing to show before the first finished play in this browser.
+    el.mine.hidden = m.plays === 0;
+    if (!m.plays) return;
+    el.mineSummary.textContent = `最高 ${num(m.best)}点・的中率 ${Math.round((m.hits / m.plays) * 100)}%（${num(m.hits)}/${num(m.plays)}回）`;
+    el.mineList.textContent = '';
+    for (const r of m.recent) {
+      const li = document.createElement('li');
+      const ending = document.createElement('span');
+      ending.textContent = r.ending;
+      const score = document.createElement('span');
+      score.className = r.hit ? 'score' : 'score miss';
+      score.textContent = r.hit ? `${num(r.score)}点` : 'はずれ';
+      const q = document.createElement('span');
+      q.className = 'q';
+      q.textContent = r.prompt;
+      li.append(ending, score, q);
+      el.mineList.append(li);
     }
   }
 
-  // ---------- leaderboard ----------
+  // ---------- everyone ----------
+  async function loadToday() {
+    try {
+      const { plays = 0, best = 0 } = await api('/api/today');
+      el.today.textContent = `今日 ${num(plays)}回・最高 ${num(best)}点`;
+    } catch { el.today.textContent = ''; }
+  }
+
   async function loadBoard() {
     try {
       const { entries = [] } = await api('/api/leaderboard');
       el.entries.textContent = '';
-      for (const entry of entries) {
-        const lane = entry.lanes?.[0];
-        if (!lane) continue;
+      entries.slice(0, 20).forEach((entry, i) => {
         const li = document.createElement('li');
         const rank = document.createElement('span');
         rank.className = 'rank';
-        rank.textContent = `${entry.rank}.`;
+        rank.textContent = `${i + 1}`;
+        const ending = document.createElement('span');
+        ending.className = 'top';
+        ending.textContent = entry.ending;
+        const score = document.createElement('span');
+        score.className = 'score';
+        score.textContent = `${num(entry.score)}点`;
         const q = document.createElement('span');
         q.className = 'q';
-        q.textContent = lane.prompt;
+        q.textContent = entry.prompt;
         const meta = document.createElement('span');
         meta.className = 'meta';
-        const date = new Date(entry.createdAt);
-        meta.textContent = `「${lane.phrase}」 ${entry.score}点`
-          + (Number.isNaN(date.getTime()) ? '' : ` · ${date.toLocaleDateString('ja-JP')}`);
-        li.append(rank, q, meta);
+        meta.textContent = ago(entry.createdAt);
+        li.append(rank, ending, score, q, meta);
         el.entries.append(li);
-      }
+      });
+      el.boardEmpty.textContent = 'まだ誰も的中していません。最初の1件になれます。';
       el.boardEmpty.hidden = el.entries.children.length > 0;
     } catch {
       el.boardEmpty.textContent = 'ランキングを読み込めませんでした。';
@@ -399,61 +448,44 @@
     }
   }
 
+  const refreshSide = () => { loadBoard(); loadToday(); };
+
   // ---------- init ----------
   async function init() {
-    for (const k of OLD_KEYS) store((s) => s.removeItem(k));
+    for (const k of OLD_KEYS.session) session((s) => s.removeItem(k));
+    for (const k of OLD_KEYS.local) { try { localStorage.removeItem(k); } catch { /* storage unavailable */ } }
     el.form.addEventListener('submit', submit);
-    el.prompt.addEventListener('input', () => {
-      if (!active() && state.run && !ACTIVE.has(state.run.state)) setStatus('');
-      refresh();
-    });
+    el.prompt.addEventListener('input', () => { refresh(); scheduleEdit(); });
     el.prompt.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) el.form.requestSubmit();
     });
-    el.shuffle.addEventListener('click', () => {
-      showChallenge(randomChallenge());
-      if (!el.prompt.value) el.prompt.focus();
+    el.next.addEventListener('click', async () => { if (await nextChallenge()) forget(); el.prompt.focus(); });
+    el.another.addEventListener('click', async () => { if (await nextChallenge()) forget(); el.prompt.focus(); });
+    el.retry.addEventListener('click', () => {
+      el.prompt.focus();
+      el.prompt.scrollIntoView({ block: 'center', behavior: 'smooth' });
     });
     el.cancel.addEventListener('click', cancel);
-    el.publish.addEventListener('click', togglePublish);
-    el.tryExample.addEventListener('click', () => {
-      const c = state.challenges.find((x) => x.phrase === EXAMPLE.phrase);
-      if (c) showChallenge(c);
-      el.prompt.value = EXAMPLE.prompt;
-      refresh();
-      el.prompt.focus();
-    });
-    reduceMotion.addEventListener?.('change', () => { if (reveal.target) setAnswer(reveal.target, reveal.settled); });
 
-    showRecent();
-    loadBoard();
-    try {
-      const data = await api('/api/challenges');
-      state.challenges = Array.isArray(data.challenges) ? data.challenges : [];
-      if (data.rules) state.rules = { ...state.rules, ...data.rules };
-      el.prompt.maxLength = state.rules.maxPromptChars;
-    } catch {
-      el.ending.textContent = 'お題を読み込めませんでした。';
-      setStatus('ページを再読み込みしてください。');
-      return;
-    }
-    // The example button only makes sense when its ending is in the pool; otherwise the line stays as plain text.
-    el.tryExample.hidden = !state.challenges.some((c) => c.phrase === EXAMPLE.phrase);
+    showMine();
+    refreshSide();
+    // Relative times in the ranking go stale while the page sits open.
+    setInterval(() => { if (!document.hidden) refreshSide(); }, 60000);
 
-    const saved = store((s) => s.getItem(RUN_KEY));
+    const saved = session((s) => s.getItem(RUN_KEY));
     if (saved) {
       try {
-        const run = await api(`/api/runs/${saved}`);
-        if (run.lanes?.length === 1) {
-          el.prompt.value = run.lanes[0].prompt;
-          apply(run);
-          if (ACTIVE.has(run.state)) watch(run.id);
-          return;
-        }
-      } catch { /* expired or unreachable: start fresh */ }
-      store((s) => s.removeItem(RUN_KEY));
+        const run = await api(`/api/runs/${encodeURIComponent(saved)}`);
+        // The contract has no GET-by-id for an ending, so borrow the shared limits from a random draw.
+        const limits = await api('/api/challenges/random');
+        showChallenge({ ...limits, id: run.challengeId, text: run.ending });
+        el.prompt.value = run.prompt || '';
+        apply(run);
+        if (active(run)) watch(run.id);
+        return;
+      } catch { session((s) => s.removeItem(RUN_KEY)); }
     }
-    if (state.challenges.length) showChallenge(randomChallenge());
+    if (!(await nextChallenge())) el.ending.textContent = 'お題を読み込めませんでした。';
   }
 
   init();
