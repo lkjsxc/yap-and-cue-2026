@@ -109,11 +109,8 @@
   }
 
   // ---------- answer ----------
-  function paintAnswer(run, previous) {
+  function paintAnswer(run) {
     const answer = run.answer || '';
-    const box = el.text;
-    // Follow the stream unless the reader has scrolled up inside the answer to reread.
-    const follow = !previous || box.scrollTop + box.clientHeight >= box.scrollHeight - 32;
     el.text.textContent = '';
     el.text.classList.toggle('waiting', run.state === 'queued');
     if (run.state === 'queued') {
@@ -138,6 +135,11 @@
     // A run cancelled or failed before its first token has no answer to show, only the verdict line.
     el.text.hidden = !answer && (run.state === 'cancelled' || run.state === 'failed');
     el.text.classList.toggle('live', run.state === 'running' || (active(run) && run.state !== 'queued'));
+  }
+
+  // Runs after the result is painted: the result takes height from the answer box, so scroll last.
+  function placeAnswer(run, previous, follow) {
+    const box = el.text;
     const mark = box.querySelector('mark');
     if (run.state === 'finished' && (!previous || active(previous)) && mark) {
       // Land on the highlighted cue: the last words for a hit, the spot mid-answer for 惜しい.
@@ -241,10 +243,14 @@
     if (!previous) state.removed = false;
     state.run = run;
     el.answer.hidden = false;
+    // Follow the stream unless the reader has scrolled up inside the answer to reread.
+    const box = el.text;
+    const follow = !previous || box.scrollTop + box.clientHeight >= box.scrollHeight - 32;
     paintStatus(run, previous);
-    paintAnswer(run, previous);
+    paintAnswer(run);
     paintTokens(run);
     paintResult(run);
+    placeAnswer(run, previous, follow);
     // Play fits one screen on most phones; on a very short one, bring the answer up when it starts.
     if (active(run) && run.state !== 'queued' && previous?.state !== run.state
       && el.answer.getBoundingClientRect().bottom > innerHeight) {
