@@ -9,7 +9,12 @@
   const LANES = [
     { letter: 'A', name: 'レーンA', placeholder: '例：友だちが引っ越しを手伝ってくれた。帰りぎわ、私は笑って言った。' },
     { letter: 'B', name: 'レーンB', placeholder: '例：駅のアナウンスが流れる。「まもなく、終点です。お降りの際は…' },
+    { letter: 'C', name: 'レーンC', placeholder: '例：日記の最後の一行。今日いちばんうれしかったことは、' },
+    { letter: 'D', name: 'レーンD', placeholder: '例：店の黒板に、今日のおすすめが一行だけ書いてある。' },
   ];
+  const LANE_COUNT = LANES.length;
+  // おすすめ aims for this spread across the four lanes (owner: 1 easy / 2 medium / 1 hard).
+  const RECOMMEND_MIX = ['easy', 'medium', 'medium', 'hard'];
   const DIFF_LABEL = { easy: '初級', medium: '中級', hard: '上級' };
   const TERMINAL = new Set(['finished', 'failed', 'cancelled']);
 
@@ -30,8 +35,8 @@
     challenges: [],
     byId: new Map(),
     rules: { trials: 5, maxPromptChars: 160, maxTokens: 40 },
-    picks: [null, null],
-    prompts: ['', ''],
+    picks: Array(LANE_COUNT).fill(null),
+    prompts: Array(LANE_COUNT).fill(''),
     filter: 'all',
     showAll: false,
     hand: [],
@@ -59,6 +64,9 @@
     for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
     return a;
   };
+  const laneLetter = (i) => (LANES[i] ? LANES[i].letter : String(i + 1));
+  // "A〜D" for four lanes, "A・B" for an older two-lane record.
+  const laneRange = (n) => (n > 2 ? `${laneLetter(0)}〜${laneLetter(n - 1)}` : Array.from({ length: n }, (_, i) => laneLetter(i)).join('・'));
   const fmtDate = (iso) => {
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return '';
@@ -112,6 +120,7 @@
         saveDraft();
         renderLaneCount(i);
         updateStart();
+        renderLineup();
       });
       r.clear.addEventListener('click', () => { pick(i, null); });
       r.empty.addEventListener('click', () => goToBank(i));
@@ -145,17 +154,18 @@
   }
 
   function pick(lane, id) {
-    const other = 1 - lane;
-    if (id != null && state.picks[other] === id) return;
+    if (id != null && state.picks.some((x, j) => j !== lane && x === id)) return;
     state.picks[lane] = state.picks[lane] === id ? null : id;
     saveDraft();
     renderSlot(lane);
+    ensureHandHasPicks();
     renderCards(false);
     updateStart();
+    renderLineup();
     const c = state.byId.get(state.picks[lane]);
     const missing = state.picks.findIndex((x) => !x);
     let next = '';
-    if (c) next = missing >= 0 ? `次は${LANES[missing].name}のお題を「${LANES[missing].letter}」でえらんでください。` : '2枚そろいました。次はプロンプトです。';
+    if (c) next = missing >= 0 ? `次は${LANES[missing].name}のお題を「${LANES[missing].letter}」でえらんでください。` : `${LANE_COUNT}枚そろいました。次はプロンプトです。`;
     ui.bankStatus.textContent = c
       ? `${LANES[lane].name}のお題を「${c.phrase}」にしました。${next}`
       : `${LANES[lane].name}のお題を外しました。`;
@@ -163,7 +173,133 @@
   }
 
   function updateToPrompts() {
-    ui.toPrompts.hidden = !(state.picks[0] && state.picks[1]);
+    ui.toPrompts.hidden = !state.picks.every(Boolean);
+  }
+
+  /* ---------------- setup: おすすめ ---------------- */
+
+  // Which lanes a press of おすすめ changes, and how it is labelled:
+  //  - any empty slot: fill only the empty slots (manual picks stay);
+  //  - all four chosen: redraw the cards of lanes whose prompt is still blank (written lanes keep their card);
+  //  - all four chosen and written: redraw all four cards. Prompts are never cleared; the status line says so.
+  function recommendPlan() {
+    const empty = state.picks.map((x, i) => (x ? -1 : i)).filter((i) => i >= 0);
+    if (empty.length) return { mode: 'fill', lanes: empty };
+    const blank = state.prompts.map((p, i) => (p.trim() ? -1 : i)).filter((i) => i >= 0);
+    if (blank.length) return { mode: 'redraw', lanes: blank };
+    return { mode: 'redraw-all', lanes: state.picks.map((_, i) => i) };
+  }
+
+  function recommendLabel() {
+    const plan = recommendPlan();
+    if (!state.challenges.length) return '';
+    if (plan.mode === 'fill') {
+      return plan.lanes.length === LANE_COUNT ? '初級1・中級2・上級1' : `空いた${plan.lanes.map(laneLetter).join('・')}を埋める`;
+    }
+    if (plan.mode === 'redraw') return plan.lanes.length === LANE_COUNT ? '4枚とも引き直す' : `${plan.lanes.map(laneLetter).join('・')}を引き直す`;
+    return '4枚とも引き直す（文は残す）';
+  }
+
+  function recommend() {
+    if (!state.challenges.length) return null;
+    const plan = recommendPlan();
+    const before = state.picks.slice();
+    const keep = new Set(state.picks.filter((id, i) => id && !plan.lanes.includes(i)));
+    // Difficulties still wanted after the kept cards, then any difficulty for the rest.
+    const wanted = RECOMMEND_MIX.slice();
+    for (const id of keep) {
+      const c = state.byId.get(id);
+      const k = c ? wanted.indexOf(c.difficulty) : -1;
+      if (k >= 0) wanted.splice(k, 1);
+    }
+    const diffs = shuffle(wanted).slice(0, plan.lanes.length);
+    while (diffs.length < plan.lanes.length) diffs.push(null);
+    const used = new Set(keep);
+    const avoid = new Set(plan.mode === 'fill' ? [] : before.filter(Boolean));
+    const chooseFrom = (list) => {
+      const fresh = list.filter((c) => !used.has(c.id) && !avoid.has(c.id));
+      const ok = fresh.length ? fresh : list.filter((c) => !used.has(c.id));
+      return ok.length ? ok[Math.floor(Math.random() * ok.length)] : null;
+    };
+    plan.lanes.forEach((lane, k) => {
+      const d = diffs[k];
+      const c = (d && chooseFrom(state.challenges.filter((x) => x.difficulty === d))) || chooseFrom(state.challenges);
+      state.picks[lane] = c ? c.id : null;
+      if (c) used.add(c.id);
+    });
+    saveDraft();
+    plan.lanes.forEach((i) => renderSlot(i));
+    ensureHandHasPicks();
+    renderCards(false);
+    updateStart();
+    renderLineup();
+    updateToPrompts();
+    const named = plan.lanes.filter((i) => state.picks[i]).map((i) => `${laneLetter(i)}「${state.byId.get(state.picks[i]).phrase}」`).join('、');
+    let msg = `おすすめで ${named} を選びました。`;
+    if (plan.mode === 'fill' && plan.lanes.length < LANE_COUNT) msg += '選んであったカードはそのままです。';
+    if (plan.mode === 'redraw') msg += 'プロンプトを書いたレーンのカードはそのままです。';
+    if (plan.mode === 'redraw-all') msg += '書いたプロンプトは消さずに残しています。お題に合わせて直してください。';
+    ui.bankStatus.textContent = msg;
+    return plan;
+  }
+
+  /* ---------------- setup: lineup (at-a-glance A–D) ---------------- */
+
+  function renderLineup() {
+    const max = state.rules.maxPromptChars;
+    const filled = state.picks.filter(Boolean).length;
+    ui.lineup.replaceChildren();
+    ui.launchLanes.replaceChildren();
+    LANES.forEach((lane, i) => {
+      const c = state.byId.get(state.picks[i]);
+      const written = !!state.prompts[i].trim() && charLen(state.prompts[i]) <= max;
+
+      // deck lineup: which card sits in which lane
+      const li = el('li', 'lineup-slot');
+      li.dataset.lane = String(i);
+      li.classList.toggle('is-empty', !c);
+      const b = el('button', 'lineup-btn');
+      b.type = 'button';
+      b.append(el('span', 'lineup-tag', lane.letter));
+      if (c) {
+        const d = el('span', 'diff', DIFF_LABEL[c.difficulty] || c.difficulty);
+        d.dataset.d = c.difficulty;
+        b.append(el('span', 'lineup-phrase', c.phrase), d);
+        b.setAttribute('aria-label', `${lane.name}：「${c.phrase}」（${DIFF_LABEL[c.difficulty] || ''} ${c.points}点）。プロンプト欄へ`);
+        b.addEventListener('click', () => goToLane(i));
+      } else {
+        b.append(el('span', 'lineup-phrase', '未選択'));
+        b.setAttribute('aria-label', `${lane.name}：未選択。手札から選ぶ`);
+        b.addEventListener('click', () => goToBank(i));
+      }
+      li.append(b);
+      ui.lineup.append(li);
+
+      // launch bar: card + prompt readiness per lane, doubles as prompt navigation
+      const chip = el('li', 'launch-lane');
+      chip.dataset.lane = String(i);
+      const ready = !!c && written;
+      chip.dataset.ready = ready ? 'yes' : c ? 'card' : 'no';
+      const cb = el('button', 'launch-lane-btn');
+      cb.type = 'button';
+      cb.append(el('span', 'launch-lane-tag', lane.letter), el('span', 'launch-lane-state', ready ? '✓' : c ? '✎' : '＋'));
+      cb.setAttribute('aria-label', `${lane.name}：${c ? `お題「${c.phrase}」` : 'お題なし'}、${written ? 'プロンプト入力済み' : 'プロンプト未入力'}`);
+      cb.title = c ? `「${c.phrase}」${written ? '' : '：プロンプト未入力'}` : 'お題が未選択';
+      cb.addEventListener('click', () => (c ? goToLane(i) : goToBank(i)));
+      chip.append(cb);
+      ui.launchLanes.append(chip);
+    });
+    ui.lineup.dataset.count = String(filled);
+    ui.lineup.setAttribute('aria-label', `選んだお題 ${filled}/${LANE_COUNT}枚`);
+    const sub = recommendLabel();
+    ui.recommendSub.textContent = sub || '初級1・中級2・上級1';
+    ui.introRecommendSub.textContent = filled === 0 ? '4枚をまとめて配る' : sub;
+  }
+
+  function goToLane(i) {
+    const node = ui.setupLanes[i].node;
+    smoothScroll(node);
+    ui.setupLanes[i].r.prompt.focus({ preventScroll: true });
   }
 
   function smoothScroll(node) {
@@ -174,15 +310,15 @@
   function goToBank(lane) {
     const bank = $('#bank');
     smoothScroll(bank);
-    const btn = ui.cards.querySelector(`.card-pick[data-lane="${lane}"]:not(:disabled)`);
+    const btn = ui.cards.querySelector(`.card-pick[data-lane="${lane}"]:not(:disabled):not([aria-pressed="true"])`) || ui.cards.querySelector(`.card-pick[data-lane="${lane}"]:not(:disabled)`);
     (btn || bank).focus({ preventScroll: true });
   }
 
   // Step 2 entry: jump to the first lane whose prompt is still empty.
   function goToPrompts() {
     smoothScroll($('#write'));
-    const i = state.prompts[0].trim() ? (state.prompts[1].trim() ? 0 : 1) : 0;
-    ui.setupLanes[i].r.prompt.focus({ preventScroll: true });
+    const blank = state.prompts.findIndex((p) => !p.trim());
+    ui.setupLanes[blank >= 0 ? blank : 0].r.prompt.focus({ preventScroll: true });
   }
 
   /* ---------------- setup: card bank ---------------- */
@@ -199,6 +335,19 @@
     state.hand = [...[...picked].map((id) => state.byId.get(id)).filter(Boolean), ...shuffle(hand)];
   }
 
+  // A pick made by おすすめ may come from outside the hand; show it there and keep the hand at its size.
+  function ensureHandHasPicks() {
+    const picked = state.picks.filter(Boolean);
+    const missing = picked.filter((id) => !state.hand.some((c) => c.id === id)).map((id) => state.byId.get(id)).filter(Boolean);
+    if (!missing.length) return;
+    const hand = [...missing, ...state.hand];
+    let extra = hand.length - HAND_SIZE;
+    for (let k = hand.length - 1; k >= 0 && extra > 0; k--) {
+      if (!picked.includes(hand[k].id)) { hand.splice(k, 1); extra--; }
+    }
+    state.hand = hand;
+  }
+
   function visibleCards() {
     let list = state.showAll ? state.challenges : state.hand;
     if (state.filter !== 'all') list = list.filter((c) => c.difficulty === state.filter);
@@ -213,8 +362,14 @@
       const li = el('li', 'card');
       li.style.setProperty('--i', animate ? idx : 0);
       if (!animate) li.style.animation = 'none';
-      if (state.picks[0] === c.id) li.classList.add('in-a');
-      if (state.picks[1] === c.id) li.classList.add('in-b');
+      const owner = state.picks.indexOf(c.id);
+      if (owner >= 0) {
+        li.classList.add('is-picked');
+        li.dataset.in = String(owner);
+        const badge = el('span', 'card-badge', laneLetter(owner));
+        badge.setAttribute('aria-hidden', 'true');
+        li.append(badge);
+      }
       const meta = el('p', 'slot-meta');
       const d = el('span', 'diff', DIFF_LABEL[c.difficulty] || c.difficulty);
       d.dataset.d = c.difficulty;
@@ -227,11 +382,11 @@
         b.type = 'button';
         b.dataset.lane = String(i);
         const mine = state.picks[i] === c.id;
-        const theirs = state.picks[1 - i] === c.id;
+        const theirs = owner >= 0 && owner !== i;
         b.setAttribute('aria-pressed', String(mine));
         b.setAttribute('aria-label', `「${c.phrase}」を${lane.name}のお題に${mine ? '（選択中・押すと外す）' : ''}`);
         b.disabled = theirs;
-        if (theirs) b.title = `${LANES[1 - i].name}で使用中`;
+        if (theirs) b.title = `${LANES[owner].name}で使用中`;
         b.addEventListener('click', () => {
           pick(i, c.id);
           // keep focus on the same control after re-render
@@ -258,11 +413,10 @@
   function startProblem() {
     if (!state.challenges.length) return 'お題を読み込み中です…';
     const max = state.rules.maxPromptChars;
-    for (let i = 0; i < 2; i++) {
-      if (!state.picks[i]) return `${LANES[i].name}のお題を手札からえらんでください。`;
-    }
-    if (state.picks[0] === state.picks[1]) return '2つのレーンには別々のお題を選んでください。';
-    for (let i = 0; i < 2; i++) {
+    const empty = state.picks.map((x, i) => (x ? -1 : i)).filter((i) => i >= 0);
+    if (empty.length) return `お題 ${LANE_COUNT - empty.length}/${LANE_COUNT}枚（${empty.map((i) => laneLetter(i)).join('・')}が空き）。おすすめか手札で選んでください。`;
+    if (new Set(state.picks).size !== state.picks.length) return `${LANE_COUNT}つのレーンには別々のお題を選んでください。`;
+    for (let i = 0; i < LANE_COUNT; i++) {
       const n = charLen(state.prompts[i].trim());
       if (!n) return `${LANES[i].name}のプロンプトを書いてください。`;
       if (charLen(state.prompts[i]) > max) return `${LANES[i].name}のプロンプトが${max}字を超えています。`;
@@ -280,7 +434,7 @@
     if (startProblem() || state.starting) return;
     state.starting = true;
     updateStart();
-    const body = { lanes: [0, 1].map((i) => ({ challengeId: state.picks[i], prompt: state.prompts[i] })) };
+    const body = { lanes: LANES.map((_, i) => ({ challengeId: state.picks[i], prompt: state.prompts[i] })) };
     const key = uuid();
     let lastErr = null;
     // Retrying a network failure with the same Idempotency-Key is safe by contract.
@@ -311,8 +465,9 @@
     try {
       const d = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null');
       if (d && Array.isArray(d.picks) && Array.isArray(d.prompts)) {
-        state.picks = [d.picks[0] ?? null, d.picks[1] ?? null];
-        state.prompts = [String(d.prompts[0] ?? ''), String(d.prompts[1] ?? '')];
+        // An older two-lane draft fills A・B and leaves C・D empty.
+        state.picks = LANES.map((_, i) => d.picks[i] ?? null);
+        state.prompts = LANES.map((_, i) => String(d.prompts[i] ?? ''));
       }
     } catch { /* ignore */ }
   }
@@ -347,7 +502,8 @@
       const node = laneTpl.content.firstElementChild.cloneNode(true);
       node.dataset.lane = String(i);
       const r = refs(node);
-      r.tag.textContent = LANES[i] ? LANES[i].letter : String(i + 1);
+      r.tag.textContent = laneLetter(i);
+      node.id = `live-lane-${i}`;
       node.setAttribute('aria-label', `${LANES[i] ? LANES[i].name : ''}：お題「${lane.phrase}」`);
       r.diff.textContent = DIFF_LABEL[lane.difficulty] || lane.difficulty;
       r.diff.dataset.d = lane.difficulty;
@@ -364,6 +520,50 @@
       });
       wrap.append(node);
       return { node, r, trials, lastScore: 0 };
+    });
+    wrap.dataset.count = String(run.lanes.length);
+    buildScan(run);
+  }
+
+  // Sticky per-lane scan in the live bar: lane letter, one dot per trial, lane score. Tapping jumps to the lane.
+  function buildScan(run) {
+    ui.scan.replaceChildren();
+    ui.scanLanes = run.lanes.map((lane, i) => {
+      const li = el('li', 'scan-lane');
+      li.dataset.lane = String(i);
+      const a = el('a', 'scan-link');
+      a.href = `#live-lane-${i}`;
+      a.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        const node = ui.liveLanes[i] && ui.liveLanes[i].node;
+        if (node) { node.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+      });
+      const dots = el('span', 'scan-dots');
+      dots.setAttribute('aria-hidden', 'true');
+      const dotNodes = lane.trials.map(() => { const d = el('span', 'scan-dot'); dots.append(d); return d; });
+      const score = el('span', 'scan-score', '0');
+      a.append(el('span', 'scan-tag', laneLetter(i)), dots, score);
+      li.append(a);
+      ui.scan.append(li);
+      return { li, a, dotNodes, score };
+    });
+  }
+
+  function updateScan(run) {
+    run.lanes.forEach((lane, i) => {
+      const S = ui.scanLanes && ui.scanLanes[i];
+      if (!S) return;
+      let hits = 0; let settled = 0;
+      lane.trials.forEach((t, k) => {
+        const d = S.dotNodes[k];
+        if (!d) return;
+        const st = t.state === 'done' ? (t.hit === true ? 'hit' : 'miss') : t.state;
+        d.dataset.s = st;
+        if (t.hit === true) hits++;
+        if (t.state === 'done' || t.state === 'failed') settled++;
+      });
+      S.score.textContent = String(lane.score);
+      S.a.setAttribute('aria-label', `${LANES[i] ? LANES[i].name : ''}「${lane.phrase}」 判定${settled}/${lane.trials.length}、的中${hits}、${lane.score}点`);
     });
   }
 
@@ -419,7 +619,7 @@
         const stamp = T.tr.stamp;
         stamp.className = 'stamp';
         stamp.replaceChildren();
-        const laneName = LANES[i] ? LANES[i].name : '';
+        const laneName = LANES[i] ? LANES[i].name : laneLetter(i);
         if (isHit) {
           stamp.classList.add('hit');
           stamp.append(document.createTextNode('的中'), el('small', '', `+${lane.points}`));
@@ -449,6 +649,7 @@
       ui.totalNum.classList.remove('bump'); void ui.totalNum.offsetWidth; ui.totalNum.classList.add('bump');
     }
     ui.meterFill.style.width = total ? `${Math.round((settled / total) * 100)}%` : '0%';
+    updateScan(run);
 
     const stateText = {
       queued: '順番待ち',
@@ -464,8 +665,8 @@
       // queuePosition counts the waiting line only (1 = next to start); runs already generating are not included.
       meta = run.queuePosition > 0 ? `待ち列の${run.queuePosition}番目` : 'まもなく開始';
     } else {
-      const perLane = run.lanes.map((l, i) => `${LANES[i] ? LANES[i].letter : i + 1} ${l.trials.filter((t) => t.hit === true).length}的中`).join('・');
-      meta = `判定済み ${settled}/${total}　${perLane}`;
+      const hitsAll = run.lanes.reduce((s, l) => s + l.trials.filter((t) => t.hit === true).length, 0);
+      meta = `判定済み ${settled}/${total}・的中 ${hitsAll}`;
     }
     ui.liveMeta.textContent = meta;
 
@@ -496,10 +697,20 @@
     ul.replaceChildren();
     run.lanes.forEach((lane, i) => {
       const hits = lane.trials.filter((t) => t.hit === true).length;
-      const li = el('li', '', `${LANES[i] ? LANES[i].letter : i + 1}「${lane.phrase}」 ${hits}/${lane.trials.length} 的中 = ${lane.score}点`);
+      const li = el('li', 'result-lane');
       li.dataset.lane = String(i);
+      li.append(
+        el('span', 'result-lane-tag', laneLetter(i)),
+        el('span', 'result-lane-phrase', `「${lane.phrase}」`),
+        el('span', 'result-lane-calc', `${lane.points}点 × ${hits}/${lane.trials.length}的中`),
+        el('b', 'result-lane-score', `${lane.score}点`),
+      );
       ul.append(li);
     });
+    // A + B + C + D = score, spelled out with the actual numbers.
+    const letters = run.lanes.map((_, i) => laneLetter(i)).join(' + ');
+    const nums = run.lanes.map((l) => l.score).join(' + ');
+    ui.resultSum.textContent = `${letters} = ${nums} = ${run.score}点`;
     let msg = '';
     if (run.state === 'finished') {
       const hits = run.lanes.reduce((s, l) => s + l.trials.filter((t) => t.hit === true).length, 0);
@@ -529,8 +740,8 @@
     ui.publish.hidden = run.published;
     ui.unpublish.hidden = !run.published;
     ui.publishState.textContent = run.published
-      ? 'ランキングに公開中です。2つのプロンプト・お題・スコアが表示されています。'
-      : 'この結果は非公開です。公開すると、2つのプロンプト全文とスコアがランキングに表示されます。';
+      ? `ランキングに公開中です。${run.lanes.length}つのプロンプト・お題・スコア（${run.score}点）が表示されています。`
+      : `この結果は非公開です。公開すると、${run.lanes.length}つのプロンプト全文とスコア（${run.score}点）がランキングに表示されます。`;
   }
 
   function schedulePoll() {
@@ -590,17 +801,18 @@
     forgetRun();
     state.run = null;
     if (!keepCards) {
-      state.picks = [null, null];
+      state.picks = Array(LANE_COUNT).fill(null);
       saveDraft();
       dealHand();
     }
-    for (let i = 0; i < 2; i++) { ui.setupLanes[i].r.prompt.value = state.prompts[i]; renderSlot(i); renderLaneCount(i); }
+    for (let i = 0; i < LANE_COUNT; i++) { ui.setupLanes[i].r.prompt.value = state.prompts[i]; renderSlot(i); renderLaneCount(i); }
     renderCards(true);
     updateStart();
     updateToPrompts();
+    renderLineup();
     showView('setup');
     window.scrollTo({ top: 0 });
-    const target = keepCards ? ui.setupLanes[0].r.prompt : ui.cards.querySelector('.card-pick');
+    const target = keepCards ? ui.setupLanes[0].r.prompt : $('#recommend');
     if (target) target.focus({ preventScroll: true });
   }
 
@@ -612,6 +824,11 @@
     const box = $('#cp-preview');
     box.replaceChildren();
     run.lanes.forEach((lane, i) => box.append(entryLane(lane, i)));
+    const n = run.lanes.length;
+    $('#cp-count').textContent = `${n}つのプロンプトの全文`;
+    $('#cp-lanes').textContent = `レーン${laneRange(n)}`;
+    $('#cp-score').textContent = `合計 ${run.score}点`;
+    $('#cp-ok').textContent = `${n}つのプロンプトごと公開する`;
     const dlg = $('#confirm-publish');
     dlg.returnValue = '';
     dlg.showModal();
@@ -645,7 +862,7 @@
     const d = el('span', 'diff', DIFF_LABEL[lane.difficulty] || lane.difficulty);
     d.dataset.d = lane.difficulty;
     head.append(
-      el('b', '', LANES[i] ? LANES[i].letter : String(i + 1)),
+      el('b', 'entry-lane-tag', laneLetter(i)),
       el('span', 'entry-phrase', `「${lane.phrase}」`),
       d,
       el('span', 'entry-lane-score', `${lane.score}点`),
@@ -668,6 +885,7 @@
         const rank = el('span', 'entry-rank', e.rank);
         rank.setAttribute('aria-label', `${e.rank}位`);
         const lanes = el('div', 'entry-lanes');
+        lanes.dataset.count = String((e.lanes || []).length);
         (e.lanes || []).forEach((lane, i) => lanes.append(entryLane(lane, i)));
         const score = el('p', 'entry-score', `${e.score}点`);
         score.append(el('small', '', fmtDate(e.createdAt)));
@@ -822,6 +1040,12 @@
       unpublish: $('#unpublish'),
       board: $('#board'),
       boardStatus: $('#board-status'),
+      lineup: $('#lineup'),
+      launchLanes: $('#launch-lanes'),
+      scan: $('#scan'),
+      resultSum: $('#result-sum'),
+      recommendSub: $('#recommend-sub'),
+      introRecommendSub: $('#intro-recommend small'),
     });
 
     document.querySelectorAll('.chip').forEach((b) => b.addEventListener('click', () => setFilter(b.dataset.filter)));
@@ -842,8 +1066,12 @@
     ui.toPrompts.addEventListener('click', goToPrompts);
     $('#intro-cta').addEventListener('click', (ev) => {
       ev.preventDefault();
-      goToBank(state.picks[0] ? 1 : 0);
+      const empty = state.picks.findIndex((x) => !x);
+      goToBank(empty >= 0 ? empty : 0);
     });
+    // Deck button: fill/redraw in place. Intro button: fill, then go straight to writing.
+    $('#recommend').addEventListener('click', () => { recommend(); });
+    $('#intro-recommend').addEventListener('click', () => { if (recommend()) goToPrompts(); });
     ui.cancel.addEventListener('click', cancelRun);
     ui.sideNext.addEventListener('click', () => side.next());
     $('#again').addEventListener('click', () => backToSetup(true));
@@ -862,16 +1090,18 @@
     bind();
     loadDraft();
     buildSetupLanes();
-    for (let i = 0; i < 2; i++) { renderSlot(i); renderLaneCount(i); }
+    for (let i = 0; i < LANE_COUNT; i++) { renderSlot(i); renderLaneCount(i); }
     updateStart();
+    renderLineup();
     loadBoard();
     const resumed = resumeRun();
     await loadChallenges();
     dealHand();
-    for (let i = 0; i < 2; i++) { renderSlot(i); renderLaneCount(i); }
+    for (let i = 0; i < LANE_COUNT; i++) { renderSlot(i); renderLaneCount(i); }
     renderCards(true);
     updateStart();
     updateToPrompts();
+    renderLineup();
     await resumed;
   }
 
