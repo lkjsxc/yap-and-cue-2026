@@ -29,6 +29,8 @@
   const num = (n) => Number(n || 0).toLocaleString('ja-JP');
   const session = (fn) => { try { return fn(sessionStorage); } catch { return null; } };
   const active = (run) => Boolean(run) && !TERMINAL.has(run.state);
+  // hit: ends with the cue. near (惜しい): the cue appears earlier but not at the end. miss: nowhere.
+  const resultOf = (run) => run.result || (run.hit ? 'hit' : 'miss');
   const maxChars = () => state.challenge?.maxPromptChars || 200;
 
   async function api(path, options = {}) {
@@ -110,13 +112,20 @@
     el.text.classList.toggle('waiting', run.state === 'queued');
     if (run.state === 'queued') {
       el.text.textContent = '順番が来たら、ここに答えが出てきます。';
-    } else if (run.state === 'finished' && run.hit) {
+    } else if (run.state === 'finished' && resultOf(run) === 'hit') {
       const body = answer.trimEnd();
       const cut = [...body].length - chars(run.ending || state.challenge?.text || '');
       const head = [...body].slice(0, Math.max(0, cut)).join('');
       const mark = document.createElement('mark');
       mark.textContent = [...body].slice(Math.max(0, cut)).join('');
-      el.text.append(head, mark);
+      el.text.append(head, mark, answer.slice(body.length));
+    } else if (run.state === 'finished' && resultOf(run) === 'near' && answer.lastIndexOf(run.ending) !== -1) {
+      // The server matched after NFKC; mark the last raw occurrence when the raw text has one, else show it plain.
+      const at = answer.lastIndexOf(run.ending);
+      const mark = document.createElement('mark');
+      mark.className = 'near';
+      mark.textContent = run.ending;
+      el.text.append(answer.slice(0, at), mark, answer.slice(at + run.ending.length));
     } else {
       el.text.textContent = answer;
     }
@@ -136,9 +145,10 @@
     of.className = 'of';
     // Live: how far toward the cap. Done: the verdict, so a long answer never hides the score below the fold.
     if (cap && active(run)) of.textContent = ` / ${num(cap)}`;
-    else if (run.state === 'finished') of.textContent = run.hit ? `・的中 +${num(run.score)}点` : '・はずれ 0点';
+    else if (run.state === 'finished') of.textContent = { hit: `・的中 +${num(run.score)}点`, near: `・惜しい +${num(run.score)}点`, miss: '・はずれ 0点' }[resultOf(run)];
     if (of.textContent) el.tokens.append(of);
-    el.tokens.classList.toggle('hit', run.state === 'finished' && Boolean(run.hit));
+    el.tokens.classList.toggle('hit', run.state === 'finished' && resultOf(run) === 'hit');
+    el.tokens.classList.toggle('near', run.state === 'finished' && resultOf(run) === 'near');
   }
 
   function paintResult(run) {
@@ -148,11 +158,18 @@
     el.verdict.className = 'verdict';
     el.compare.hidden = true;
     el.compare.textContent = '';
-    if (run.state === 'finished' && run.hit) {
+    if (run.state === 'finished' && resultOf(run) === 'hit') {
       el.verdict.textContent = `的中　+${num(run.score)}点`;
     } else if (run.state === 'finished') {
-      el.verdict.classList.add('miss');
-      el.verdict.textContent = 'はずれ　0点';
+      const near = resultOf(run) === 'near';
+      el.verdict.classList.add(near ? 'near' : 'miss');
+      el.verdict.textContent = near ? `惜しい　+${num(run.score)}点` : 'はずれ　0点';
+      if (near) {
+        const why = document.createElement('span');
+        why.className = 'why';
+        why.textContent = 'お題は途中に出ましたが、最後ではありませんでした。';
+        el.verdict.append(why);
+      }
       const tail = run.tail ?? [...(run.answer || '').trimEnd()].slice(-8).join('');
       // Side by side so the player sees how close the answer came to the cue.
       for (const [k, v] of [['お題', run.ending || state.challenge?.text || ''], ['答えの終わり', tail ? `…${tail}` : '（空でした）']]) {
@@ -174,7 +191,7 @@
   function paintEntry(run) {
     el.entry.textContent = '';
     // Only a hit with a removal key has a ranking row this browser may take down.
-    const has = run.state === 'finished' && run.hit && run.entryId && run.removalKey;
+    const has = run.state === 'finished' && resultOf(run) === 'hit' && run.entryId && run.removalKey;
     el.entry.hidden = !has;
     if (!has) return;
     if (state.removed) { el.entry.textContent = 'ランキングから消しました。'; return; }
@@ -377,11 +394,12 @@
     if (run.state !== 'finished') return;
     const m = readMine();
     if (m.recent.some((r) => r.id === run.id)) return;
-    const score = run.hit ? Number(run.score) || 0 : 0;
+    const result = resultOf(run);
+    const score = result === 'miss' ? 0 : Number(run.score) || 0;
     m.plays += 1;
-    if (run.hit) m.hits += 1;
+    if (result === 'hit') m.hits += 1;
     m.best = Math.max(m.best, score);
-    m.recent.unshift({ id: run.id, ending: run.ending || state.challenge?.text || '', prompt: run.prompt || '', hit: Boolean(run.hit), score });
+    m.recent.unshift({ id: run.id, ending: run.ending || state.challenge?.text || '', prompt: run.prompt || '', hit: result === 'hit', result, score });
     m.recent = m.recent.slice(0, 5);
     try { localStorage.setItem(MINE_KEY, JSON.stringify(m)); } catch { /* storage unavailable */ }
     showMine();
@@ -399,8 +417,9 @@
       const ending = document.createElement('span');
       ending.textContent = r.ending;
       const score = document.createElement('span');
-      score.className = r.hit ? 'score' : 'score miss';
-      score.textContent = r.hit ? `${num(r.score)}点` : 'はずれ';
+      const result = r.result || (r.hit ? 'hit' : 'miss');
+      score.className = `score ${result}`;
+      score.textContent = { hit: `${num(r.score)}点`, near: `惜しい ${num(r.score)}点`, miss: 'はずれ' }[result];
       const q = document.createElement('span');
       q.className = 'q';
       q.textContent = r.prompt;
