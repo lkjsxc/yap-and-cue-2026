@@ -262,3 +262,13 @@ test('regenerates with the next seed when the answer copies the prompt, without 
     assert.ok(shown.every((text) => !text.startsWith('物語')));
   } finally { server.close(); }
 });
+
+test('ships LICENSE and a NOTICE naming the author and the model', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const root = new URL('../', import.meta.url);
+  assert.match(await readFile(new URL('LICENSE', root), 'utf8'), /Apache License\s+Version 2\.0, January 2004/);
+  const notice = await readFile(new URL('NOTICE', root), 'utf8');
+  assert.match(notice, /originally created by lkjsxc/);
+  assert.match(notice, /LFM2\.5-1\.2B-Instruct/);
+  assert.match(notice, /LFM Open License v1\.0/);
+});

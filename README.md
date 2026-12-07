@@ -56,3 +56,7 @@ node scripts/benchmark.mjs http://127.0.0.1:8426 20 long
 - 紹介動画の音声は Open JTalk で合成しました。
 - ゲーム中の生成に [Liquid AI LFM2.5-1.2B-Instruct QAD Q4_0](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF) を使用しています。モデルは [LFM Open License v1.0](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/blob/8ed288026e23958ad9dfa92d53ed773a8eee7125/LICENSE) です。
 - 推論は [llama.cpp b13044](https://github.com/ggml-org/llama.cpp/releases/tag/b13044)（MIT）で実行します。リポジトリにはランタイムやモデル重みを同梱しません。
+
+## ライセンス
+
+[Apache License 2.0](LICENSE)。作者表示とモデル・ランタイムのライセンスは [NOTICE](NOTICE) にあります。
