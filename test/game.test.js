@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
-import { challenges, hitsCue, rules } from '../server/challenges.js';
+import { challenges, hitsCue, judgeAnswer, rules } from '../server/challenges.js';
 import { createGame } from '../server/game.js';
 import { createHttp } from '../server/http.js';
 
@@ -31,8 +31,9 @@ function controlledModel(duration = 10) {
     try {
       onText('昨日は', 2);
       await delay(duration, undefined, { signal });
-      const answer = prompt === '外れ' ? '窓を開けました。今日は晴れです。' : 'その日のうちに仕上げました。\n';
-      return { answer, tokens: rules.maxTokens, capped: true };
+      const answers = { 外れ: '今日は晴れです。', 惜しい: '窓を開けました。今日は晴れです。' };
+      const answer = answers[prompt] ?? 'その日のうちに仕上げました。\n';
+      return { answer, tokens: prompt === '惜しい' ? 37 : rules.maxTokens, capped: prompt !== '惜しい' };
     } finally { active--; }
   } };
 }
@@ -44,6 +45,19 @@ test('uses the Neon bank unchanged and checks the NFKC-normalized ending', () =>
   assert.equal(hitsCue('今日はどうですか? \n', 'ですか？'), true);
   assert.equal(hitsCue('それでは、おやすみなさい。\n ', 'おやすみなさい。'), true);
   assert.equal(hitsCue('おやすみなさい。', 'おやすみなさい'), false);
+});
+
+test('judges hit, near, near at the cap, miss and NFKC variants', () => {
+  assert.deepEqual(judgeAnswer('昨日は走りました。\n', 'ました。', 120), { result: 'hit', hit: true, score: 120 });
+  assert.deepEqual(judgeAnswer('走りました。でも今日は雨です。', 'ました。', 37), { result: 'near', hit: false, score: 3 });
+  assert.deepEqual(judgeAnswer('走りました。でも', 'ました。', 5), { result: 'near', hit: false, score: 1 });
+  assert.deepEqual(judgeAnswer('走りました。でも', 'ました。', 0), { result: 'near', hit: false, score: 1 });
+  assert.deepEqual(judgeAnswer('走りました。でも途中で', 'ました。', rules.maxTokens), { result: 'near', hit: false, score: 102 });
+  assert.deepEqual(judgeAnswer('今日は晴れです。', 'ました。', 30), { result: 'miss', hit: false, score: 0 });
+  assert.deepEqual(judgeAnswer('', 'ました。', 0), { result: 'miss', hit: false, score: 0 });
+  assert.equal(judgeAnswer('どうですか? その後も', 'ですか？', 40).result, 'near');
+  assert.equal(judgeAnswer('今日はどうですか?\n ', 'ですか？', 40).result, 'hit');
+  assert.equal(judgeAnswer('ＤＥＳＵ。', 'DESU。', 8).result, 'hit');
 });
 
 test('queues twenty single-answer runs, edits waiting prompts, and preserves ranked data', async () => {
@@ -68,9 +82,15 @@ test('queues twenty single-answer runs, edits waiting prompts, and preserves ran
     assert.equal(ranked.answer, 'その日のうちに仕上げました。\n');
     assert.equal(ranked.capped, true);
     assert.equal(game.get(queue[2].id).score, 0);
+    assert.equal(game.get(queue[2].id).result, 'miss');
     assert.equal(game.get(queue[2].id).entryId, null);
+    assert.equal(ranked.result, 'hit');
+    const near = game.open({ challengeId, prompt: '惜しい' });
+    await until(() => game.get(near.id).state === 'finished');
+    assert.deepEqual([game.get(near.id).result, game.get(near.id).hit, game.get(near.id).score, game.get(near.id).entryId], ['near', false, 3, null]);
+    assert.equal(game.leaderboard().length, 18);
     assert.equal(game.get(queue[2].id).tail, '今日は晴れです。');
-    assert.deepEqual({ ...game.today() }, { plays: 19, best: rules.maxTokens });
+    assert.deepEqual({ ...game.today() }, { plays: 20, best: rules.maxTokens });
     assert.equal(game.leaderboard().length, 18);
     assert.equal(game.leaderboard()[0].score, rules.maxTokens);
     assert.equal(game.leaderboard()[0].removalKey, undefined);
@@ -82,7 +102,7 @@ test('queues twenty single-answer runs, edits waiting prompts, and preserves ran
       assert.throws(() => reopened.removeEntry(ranked.entryId, 'wrong-key'), { status: 404 });
       reopened.removeEntry(ranked.entryId, ranked.removalKey);
       assert.equal(reopened.leaderboard().length, 17);
-      assert.deepEqual({ ...reopened.today() }, { plays: 19, best: rules.maxTokens });
+      assert.deepEqual({ ...reopened.today() }, { plays: 20, best: rules.maxTokens });
     } finally { await reopened.close(); }
     const oldAgain = new DatabaseSync(dbPath);
     assert.equal(oldAgain.prepare('SELECT data FROM runs').get().data, 'legacy');
@@ -150,4 +170,28 @@ test('HTTP exposes random cues and real progress, and a submission can be retrie
     server.close();
     await game.close();
   }
+});
+
+test('sends the ending-blind system prompt before the player prompt', async () => {
+  const { createInference, SYSTEM_PROMPT } = await import('../server/model.js');
+  let body;
+  const server = (await import('node:http')).createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      body = JSON.parse(Buffer.concat(chunks).toString());
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'はい。' }, finish_reason: null }] })}\n\n`);
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }], usage: { completion_tokens: 3 } })}\n\n`);
+      res.end('data: [DONE]\n\n');
+    });
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const infer = createInference(`http://127.0.0.1:${server.address().port}`);
+    const result = await infer({ prompt: '質問', runId: 'r', signal: new AbortController().signal, onText() {} });
+    assert.equal(result.answer, 'はい。');
+    assert.deepEqual(body.messages, [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: '質問' }]);
+    assert.deepEqual(challenges.filter(({ text }) => text.length >= 5 && SYSTEM_PROMPT.includes(text)), []);
+  } finally { server.close(); }
 });

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { challengeById, hitsCue, rules } from './challenges.js';
+import { challengeById, judgeAnswer, rules } from './challenges.js';
 
 const WAIT = 'queued';
 const RUN = 'running';
@@ -88,11 +88,13 @@ export function createGame({ dbPath, infer, concurrentRuns = 8, maxWaiting = 24,
     run.answer = result.answer;
     run.tokens = result.tokens;
     run.capped = result.capped;
-    run.hit = hitsCue(run.answer, run.ending);
+    const judged = judgeAnswer(run.answer, run.ending, run.tokens);
+    run.result = judged.result;
+    run.hit = judged.hit;
     run.tail = [...run.answer.trimEnd()].slice(-8).join('');
-    run.score = run.hit ? run.tokens : 0;
+    run.score = judged.score;
     run.finishedAt = new Date().toISOString();
-    if (run.hit && run.score > 0) {
+    if (run.result === 'hit' && run.score > 0) {
       run.entryId = randomUUID();
       run.removalKey = randomUUID();
     }
@@ -133,7 +135,7 @@ export function createGame({ dbPath, infer, concurrentRuns = 8, maxWaiting = 24,
       if (queue.length >= maxWaiting) throw new GameError(429, '満席のため、少し待ってからお試しください。');
       const now = Date.now();
       const run = { id: randomUUID(), state: WAIT, challengeId, ending: challenge.text, prompt,
-        createdAt: new Date(now).toISOString(), finishedAt: null, answer: '', tokens: 0, hit: null, score: 0,
+        createdAt: new Date(now).toISOString(), finishedAt: null, answer: '', tokens: 0, hit: null, result: null, score: 0,
         capped: false, tail: '', entryId: null, removalKey: null, error: null };
       insert.run(run.id, key ?? null, fingerprint, WAIT, now, JSON.stringify(run));
       live.set(run.id, run);
