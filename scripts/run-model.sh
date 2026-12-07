@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 root=${YAP_RUNTIME_DIR:-.runtime}
-slots=${YAP_MODEL_SLOTS:-4}
+slots=${YAP_MODEL_SLOTS:-8}
 exec "$root/llama-b13044/llama-server" --model "$root/model.gguf" \
     --host 127.0.0.1 --port "${YAP_MODEL_PORT:-8427}" \
     --threads 2 --threads-batch 2 --parallel "$slots" --ctx-size "$((slots * 1024))" \

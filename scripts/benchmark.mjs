@@ -17,7 +17,7 @@ async function request(path, options) {
 
 const start = performance.now();
 const results = await Promise.all(Array.from({ length: players }, async (_, n) => {
-  const picks = [challenges[n % challenges.length], challenges[(n + 7) % challenges.length]];
+  const picks = Array.from({ length: rules.lanes }, (_, lane) => challenges[(n + 5 * lane) % challenges.length]);
   const lanes = picks.map(({ id, phrase }) => ({ challengeId: id,
     prompt: mode === 'long'
       ? `短い童話を16文で書き、最後は改行して句点や引用符なしで${phrase}で終えてください。`
@@ -44,4 +44,4 @@ console.log(JSON.stringify({ players, mode, finished: results.filter((row) => ro
   completedTrials: results.reduce((sum, row) => sum + row.completed, 0),
   p50Ms: elapsed[Math.ceil(elapsed.length * 0.5) - 1], p95Ms: elapsed[Math.ceil(elapsed.length * 0.95) - 1],
   totalMs: elapsed.at(-1), results }, null, 2));
-assert(results.every((row) => row.state === 'finished' && row.completed === 2 * rules.trials));
+assert(results.every((row) => row.state === 'finished' && row.completed === rules.lanes * rules.trials));

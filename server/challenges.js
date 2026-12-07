@@ -1,4 +1,4 @@
-export const rules = Object.freeze({ trials: 5, maxPromptChars: 160, maxTokens: 40 });
+export const rules = Object.freeze({ lanes: 4, trials: 5, maxPromptChars: 160, maxTokens: 40 });
 
 // The launch set was grouped using real model runs with three kinds of prompt.
 const phrases = {

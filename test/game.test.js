@@ -10,8 +10,12 @@ import { challenges, hitsCue } from '../server/challenges.js';
 import { createGame } from '../server/game.js';
 import { createHttp } from '../server/http.js';
 
-const lanes = [{ challengeId: 'night', prompt: 'ひと言でおやすみなさい' },
-  { challengeId: 'tea', prompt: 'あたたかいお茶と答えて' }];
+const lanes = [
+  { challengeId: 'night', prompt: 'ひと言でおやすみなさい' },
+  { challengeId: 'tea', prompt: 'あたたかいお茶と答えて' },
+  { challengeId: 'cat', prompt: 'ねこのひるねと答えて' },
+  { challengeId: 'sea', prompt: '青い海と答えて' },
+];
 
 async function until(check) {
   for (let iteration = 0; iteration < 600; iteration++) {
@@ -42,7 +46,7 @@ test('checks the exact final phrase, excluding trailing whitespace', () => {
   assert.equal(hitsCue('「おやすみなさい」と言った', 'おやすみなさい'), false);
 });
 
-test('twenty players queue fairly with just two simultaneous lanes, and ranking survives restart', async () => {
+test('twenty players queue fairly with just four simultaneous lanes, and ranking survives restart', async () => {
   const cache = await mkdtemp(join(tmpdir(), 'yap-test-'));
   const model = controlledModel();
   const dbPath = join(cache, 'scores.db');
@@ -54,12 +58,12 @@ test('twenty players queue fairly with just two simultaneous lanes, and ranking 
     assert.equal(game.cancel(queue[1].id).state, 'cancelled');
     assert.equal(game.get(queue[2].id).queuePosition, 1);
     await until(() => game.get(queue.at(-1).id).state === 'finished');
-    assert.equal(model.peak, 2);
-    assert.equal(game.get(queue[0].id).score, 800);
+    assert.equal(model.peak, 4);
+    assert.equal(game.get(queue[0].id).score, 1600);
     assert.equal(game.get(queue[0].id).lanes[0].trials[1].hit, false);
     assert.equal(game.leaderboard().length, 0);
     assert.equal(game.publish(queue[0].id, true).published, true);
-    assert.equal(game.leaderboard()[0].score, 800);
+    assert.equal(game.leaderboard()[0].score, 1600);
     assert.equal(game.leaderboard()[0].id, undefined);
     await game.close();
     const reopened = createGame({ dbPath, infer: model.infer });
@@ -84,7 +88,8 @@ test('HTTP rejects malformed inputs and retries a submission idempotently', asyn
       headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key, Origin: from }, body: JSON.stringify(data) });
     assert.equal((await post({ lanes }, 'https://other.invalid')).status, 403);
     assert.equal((await post(null)).status, 400);
-    assert.equal((await post({ lanes: [lanes[0], lanes[0]] })).status, 400);
+    assert.equal((await post({ lanes: lanes.slice(0, 2) })).status, 400);
+    assert.equal((await post({ lanes: [...lanes.slice(0, 3), lanes[0]] })).status, 400);
     const first = await post({ lanes });
     assert.equal(first.status, 202);
     const run = await first.json();

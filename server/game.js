@@ -15,8 +15,8 @@ export class GameError extends Error {
 }
 
 function cleanLanes(value) {
-  if (!Array.isArray(value) || value.length !== 2) {
-    throw new GameError(400, 'お題を2つ選んでください。');
+  if (!Array.isArray(value) || value.length !== rules.lanes) {
+    throw new GameError(400, `お題を${rules.lanes}つ選んでください。`);
   }
   const lanes = value.map((lane) => {
     const challenge = challengeById.get(lane?.challengeId);
@@ -29,8 +29,8 @@ function cleanLanes(value) {
         index: i + 1, state: 'waiting', text: '', hit: null,
       })) };
   });
-  if (lanes[0].challengeId === lanes[1].challengeId) {
-    throw new GameError(400, '違うお題を2つ選んでください。');
+  if (new Set(lanes.map((lane) => lane.challengeId)).size !== rules.lanes) {
+    throw new GameError(400, `違うお題を${rules.lanes}つ選んでください。`);
   }
   return lanes;
 }
@@ -69,7 +69,7 @@ export function createGame({ dbPath, infer, concurrentRuns = 2, maxWaiting = 24,
   const insert = db.prepare('INSERT INTO runs (id, request_key, signature, rank_key, state, created_at, data) VALUES (?, ?, ?, ?, ?, ?, ?)');
   const update = db.prepare('UPDATE runs SET state = ?, published = ?, score = ?, data = ? WHERE id = ?');
   const cleanup = db.prepare("DELETE FROM runs WHERE published = 0 AND created_at < ? AND state NOT IN ('queued', 'running')");
-  const rank = db.prepare('SELECT data FROM runs WHERE published = 1 ORDER BY score DESC, created_at ASC, id ASC LIMIT 60');
+  const rank = db.prepare("SELECT data FROM runs WHERE published = 1 AND json_array_length(data, '$.lanes') = ? ORDER BY score DESC, created_at ASC, id ASC LIMIT 60");
   const persist = (run) => update.run(run.state, +run.published, run.score, JSON.stringify(run), run.id);
 
   for (const row of db.prepare("SELECT data FROM runs WHERE state IN ('queued', 'running')").all()) {
@@ -195,6 +195,9 @@ export function createGame({ dbPath, infer, concurrentRuns = 2, maxWaiting = 24,
       if (run.state !== 'finished' || run.score === 0) {
         throw new GameError(409, '得点がある完了済みの結果を公開できます。');
       }
+      if (visible && run.lanes.length !== rules.lanes) {
+        throw new GameError(409, `現在は、お題${rules.lanes}つで遊んだ結果を公開できます。`);
+      }
       if (visible && findRank.get(signature(run.lanes, true))) {
         throw new GameError(409, 'このお題とプロンプトの組み合わせはすでにランキングにあります。');
       }
@@ -203,7 +206,7 @@ export function createGame({ dbPath, infer, concurrentRuns = 2, maxWaiting = 24,
       return snapshot(run);
     },
     leaderboard() {
-      return rank.all().map(({ data }, i) => {
+      return rank.all(rules.lanes).map(({ data }, i) => {
         const { createdAt, score, lanes } = JSON.parse(data);
         return { rank: i + 1, score, createdAt, lanes: lanes.map(({ phrase, difficulty, prompt, score }) => ({ phrase, difficulty, prompt, score })) };
       });
