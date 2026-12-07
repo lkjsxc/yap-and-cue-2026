@@ -43,7 +43,7 @@ export function createGame({ dbPath, infer, concurrentRuns = 8, maxWaiting = 24,
   const insert = db.prepare('INSERT INTO cue_runs (id, request_key, request_hash, state, created_at, data) VALUES (?, ?, ?, ?, ?, ?)');
   const update = db.prepare('UPDATE cue_runs SET state = ?, finished_at = ?, score = ?, entry_id = ?, removal_hash = ?, data = ? WHERE id = ?');
   const cleanup = db.prepare("DELETE FROM cue_runs WHERE entry_id IS NULL AND created_at < ? AND state NOT IN ('queued', 'running')");
-  const rank = db.prepare('SELECT data FROM cue_runs WHERE entry_id IS NOT NULL ORDER BY score DESC, finished_at ASC, id ASC LIMIT 20');
+  const rank = db.prepare('SELECT data FROM cue_runs WHERE entry_id IS NOT NULL ORDER BY score DESC, finished_at ASC, id ASC');
   const today = db.prepare("SELECT count(*) AS plays, coalesce(max(score), 0) AS best FROM cue_runs WHERE state = 'finished' AND finished_at >= ? AND finished_at < ?");
   function persist(run) {
     update.run(run.state, run.finishedAt ? Date.parse(run.finishedAt) : null, run.score, run.entryId,
@@ -173,10 +173,18 @@ export function createGame({ dbPath, infer, concurrentRuns = 8, maxWaiting = 24,
       return snapshot(run);
     },
     leaderboard() {
-      return rank.all().map(({ data }) => {
+      // One row per ending and prompt: rows arrive best first, so the first one seen is the best.
+      const seen = new Set();
+      const board = [];
+      for (const { data } of rank.iterate()) {
         const { entryId, prompt, ending, score, finishedAt } = JSON.parse(data);
-        return { id: entryId, prompt, ending, score, createdAt: finishedAt };
-      });
+        const key = JSON.stringify([ending.normalize('NFKC'), prompt.normalize('NFKC').trim()]);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        board.push({ id: entryId, prompt, ending, score, createdAt: finishedAt });
+        if (board.length === 20) break;
+      }
+      return board;
     },
     today() {
       const start = Math.floor((Date.now() + jstOffset) / oneDay) * oneDay - jstOffset;

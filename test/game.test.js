@@ -121,6 +121,28 @@ test('returns only the twenty highest scores in descending order', async () => {
   } finally { await game.close(); }
 });
 
+test('the ranking shows only the best entry for the same ending and prompt', async () => {
+  const other = challenges.find(({ text }) => text === 'です。');
+  const tokens = [30, 90, 50, 70, 20];
+  const answers = ['終わりました。', '終わりました。', '終わりました。', '終わりました。', 'そうです。'];
+  const game = createGame({ dbPath: ':memory:', concurrentRuns: 1, infer: async () => ({
+    answer: answers.shift(), tokens: tokens.shift(), capped: false,
+  }) });
+  try {
+    const runs = [
+      game.open({ challengeId, prompt: '同じ質問' }), game.open({ challengeId, prompt: '同じ質問' }),
+      game.open({ challengeId, prompt: '同じ質問 ' }), game.open({ challengeId, prompt: '別の質問' }),
+      game.open({ challengeId: other.id, prompt: '別の質問' }),
+    ];
+    await until(() => runs.every(({ id }) => game.get(id).state === 'finished'));
+    assert.deepEqual(game.leaderboard().map(({ prompt, ending, score }) => [prompt, ending, score]),
+      [['同じ質問', 'ました。', 90], ['別の質問', 'ました。', 70], ['別の質問', 'です。', 20]]);
+    const best = game.get(runs[1].id);
+    game.removeEntry(best.entryId, best.removalKey);
+    assert.equal(game.leaderboard().find(({ prompt }) => prompt === '同じ質問').score, 50);
+  } finally { await game.close(); }
+});
+
 test('HTTP exposes random cues and real progress, and a submission can be retried idempotently', async () => {
   const model = controlledModel(250);
   const game = createGame({ dbPath: ':memory:', infer: model.infer });
