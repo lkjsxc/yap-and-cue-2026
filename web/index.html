@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#14131b">
+<meta name="description" content="yap&amp;cue — AIの続きを、お題の言葉でぴたりと終わらせるプロンプトゲーム。">
+<title>yap&amp;cue — 合図でぴたりと終わらせろ</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23e8432d'/%3E%3Ctext x='16' y='22' font-size='16' text-anchor='middle' fill='%23fff4e2' font-family='sans-serif' font-weight='700'%3E%E5%90%88%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="game.css">
+<script src="game.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#stage">本編へスキップ</a>
+
+<header class="top">
+  <div class="brand">
+    <span class="cue-light" aria-hidden="true"></span>
+    <div>
+      <p class="logo">yap<span class="amp">&amp;</span>cue</p>
+      <p class="logo-sub">合図でぴたりと終わらせろ</p>
+    </div>
+  </div>
+  <nav class="top-nav" aria-label="ページ内">
+    <a class="btn btn-ghost btn-sm" href="#ranking">ランキング</a>
+  </nav>
+</header>
+
+<section class="intro" aria-labelledby="intro-title">
+  <h1 id="intro-title" class="intro-title">AIのつづきを、<br class="sp"><em>お題の言葉</em>でぴたりと終わらせろ。</h1>
+  <div class="intro-steps">
+  <ol class="steps">
+    <li><span class="step-no" aria-hidden="true">一</span><span><b>お題カードを2枚</b>えらぶ</span></li>
+    <li><span class="step-no" aria-hidden="true">二</span><span>2つのレーンに<b>プロンプト</b>を書く</span></li>
+    <li><span class="step-no" aria-hidden="true">三</span><span>AIが各レーン<b><span data-rule="trials">5</span>回</b>つづきを書く。<b>最後がお題と完全一致</b>なら的中、カードの点 × 的中数。2レーン合計がスコア。</span></li>
+  </ol>
+  <a class="btn btn-cue btn-cue-sm intro-cta" href="#bank" id="intro-cta"><span class="cue-dot" aria-hidden="true"></span>はじめる：お題カードをえらぶ</a>
+  </div>
+  <figure class="example" aria-label="説明用の例">
+    <figcaption><span class="tag-example">例</span>説明用の作例です（AIの出力ではありません）</figcaption>
+    <div class="example-body">
+      <span class="ex-target">お題「<b>ありがとう</b>」</span>
+      <span class="ex-row"><span class="ex-text">…来てくれて本当に<mark>ありがとう</mark></span><span class="mini-stamp hit">的中</span></span>
+      <span class="ex-row"><span class="ex-text">…来てくれて本当にありがとう<b class="ex-bad">。</b></span><span class="mini-stamp miss">外れ</span></span>
+    </div>
+  </figure>
+</section>
+
+<main id="stage" class="stage" tabindex="-1">
+
+  <!-- ========== SETUP ========== -->
+  <section id="setup" class="setup" aria-labelledby="setup-title">
+    <h2 id="setup-title" class="visually-hidden">出番の準備</h2>
+
+
+    <section class="bank" id="bank" aria-labelledby="bank-title" tabindex="-1">
+      <div class="bank-head">
+        <h2 id="bank-title" class="section-title"><span class="step-no" aria-hidden="true">一</span><span class="visually-hidden">ステップ1：</span>お題カードを2枚えらぶ</h2>
+        <div class="bank-tools">
+          <div class="chips" role="group" aria-label="難易度でしぼる">
+            <button type="button" class="chip" data-filter="all" aria-pressed="true">すべて</button>
+            <button type="button" class="chip" data-filter="easy" aria-pressed="false">初級</button>
+            <button type="button" class="chip" data-filter="medium" aria-pressed="false">中級</button>
+            <button type="button" class="chip" data-filter="hard" aria-pressed="false">上級</button>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" id="redraw">引き直す</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="show-all" aria-pressed="false">全部見る</button>
+        </div>
+      </div>
+      <p class="bank-help">カードの「A」「B」で、そのレーンのお題にします。2枚は別のカードにしてください。</p>
+      <ul class="cards" id="cards" aria-live="off"></ul>
+      <div class="bank-foot">
+        <p class="bank-status" id="bank-status" role="status"></p>
+        <button type="button" class="btn btn-gold btn-sm" id="to-prompts" hidden>二 プロンプトを書く ↓</button>
+      </div>
+    </section>
+
+    <section class="write" id="write" aria-labelledby="write-title">
+      <h2 id="write-title" class="section-title"><span class="step-no" aria-hidden="true">二</span><span class="visually-hidden">ステップ2：</span>2つのレーンにプロンプトを書く</h2>
+      <p class="bank-help">AIはプロンプトのつづきを書きます。最後の言葉がお題になるように誘導しよう。個人情報は書かないでください。</p>
+      <div class="lanes" id="setup-lanes">
+        <!-- lanes are built by game.js from #tpl-setup-lane -->
+      </div>
+    </section>
+
+    <p class="launch-note">結果は最初<strong>非公開</strong>です。ランキングに載せるかは終わってから選べます。</p>
+    <div class="launch">
+      <button type="button" class="btn btn-cue" id="start" disabled>
+        <span class="cue-dot" aria-hidden="true"></span>キュー！<small>AIに出番を渡す</small>
+      </button>
+      <p class="launch-why" id="launch-why" role="status"></p>
+    </div>
+  </section>
+
+  <!-- ========== LIVE ========== -->
+  <section id="live" class="live" aria-labelledby="live-title" hidden>
+    <div class="live-bar">
+      <h2 id="live-title" class="live-state"><span class="onair" id="onair" aria-hidden="true">ON AIR</span><span id="live-state-text">準備中</span></h2>
+      <div class="meter" aria-hidden="true"><span class="meter-fill" id="meter-fill"></span></div>
+      <p class="live-meta" id="live-meta"></p>
+      <div class="total" aria-hidden="true"><span class="total-label">合計</span><span class="total-num" id="total-num">0</span><span class="total-unit">点</span></div>
+      <button type="button" class="btn btn-ghost btn-sm" id="cancel">中止する</button>
+    </div>
+    <p class="visually-hidden" id="live-announce" role="status" aria-live="polite"></p>
+    <p class="net-warn" id="net-warn" role="alert" hidden></p>
+
+    <!-- side activity while queued -->
+    <section class="side" id="side" aria-labelledby="side-title" hidden>
+      <div class="side-head">
+        <h3 id="side-title" class="section-title"><span class="kicker">WAITING ROOM</span>待ち時間の練習：どっちが合図どおり？</h3>
+        <p class="side-score" id="side-score">0問正解</p>
+      </div>
+      <p class="side-note"><span class="tag-example">練習</span>作例です（AIの出力ではありません）。最後がお題と<b>完全一致</b>しているのはどっち？（末尾の空白だけは無視）</p>
+      <p class="side-target">お題「<b id="side-phrase"></b>」</p>
+      <div class="side-options" id="side-options" role="group" aria-label="答えをえらぶ"></div>
+      <p class="side-feedback" id="side-feedback" role="status" aria-live="polite"></p>
+      <button type="button" class="btn btn-ghost btn-sm" id="side-next" hidden>次の問題</button>
+    </section>
+
+    <div class="lanes lanes-live" id="live-lanes"></div>
+
+
+    <!-- result -->
+    <section class="result" id="result" aria-labelledby="result-title" hidden tabindex="-1">
+      <h3 id="result-title" class="result-title">結果</h3>
+      <div class="result-score"><span id="result-num">0</span><small>点</small></div>
+      <ul class="result-lanes" id="result-lanes"></ul>
+      <p class="result-msg" id="result-msg"></p>
+      <div class="publish" id="publish-box" hidden>
+        <p class="publish-state" id="publish-state"></p>
+        <div class="publish-actions">
+          <button type="button" class="btn btn-gold" id="publish">ランキングに公開する…</button>
+          <button type="button" class="btn btn-ghost" id="unpublish" hidden>公開を取り下げる</button>
+        </div>
+      </div>
+      <div class="result-actions">
+        <button type="button" class="btn btn-cue btn-cue-sm" id="again">同じカードでもう一度</button>
+        <button type="button" class="btn btn-ghost" id="fresh">カードを選び直す</button>
+      </div>
+    </section>
+  </section>
+
+  <!-- ========== RANKING ========== -->
+  <section id="ranking" class="ranking" aria-labelledby="ranking-title">
+    <div class="ranking-head">
+      <h2 id="ranking-title" class="section-title"><span class="kicker">BANZUKE</span>ランキング</h2>
+      <button type="button" class="btn btn-ghost btn-sm" id="ranking-refresh">更新</button>
+    </div>
+    <p class="ranking-note">名前は出ません。公開を選んだ人の<b>2つのプロンプト</b>とスコアだけが並びます。</p>
+    <ol class="board" id="board"></ol>
+    <p class="board-status" id="board-status" role="status"></p>
+  </section>
+</main>
+
+<footer class="foot">
+  <p>モデル出力は実際の LFM2.5-230M による生成です。作例・練習問題には「例」「練習」と表示しています。</p>
+</footer>
+
+<dialog id="confirm-publish" class="dialog" aria-labelledby="cp-title">
+  <form method="dialog">
+    <h2 id="cp-title">ランキングに公開しますか？</h2>
+    <p>公開すると、次の内容が<b>誰でも見られる</b>ランキングに表示されます。</p>
+    <ul class="cp-list">
+      <li><b>2つのプロンプトの全文</b>（レーンA・B）</li>
+      <li>お題と、レーンごとの点・合計スコア</li>
+      <li>日時（名前やアカウントは出ません）</li>
+    </ul>
+    <p class="cp-warn">名前・連絡先・住所など、<b>個人が特定できる情報</b>がプロンプトに含まれていないか確認してください。</p>
+    <div class="cp-preview" id="cp-preview"></div>
+    <div class="dialog-actions">
+      <button value="cancel" class="btn btn-ghost">やめておく</button>
+      <button value="ok" class="btn btn-gold" id="cp-ok">2つのプロンプトごと公開する</button>
+    </div>
+  </form>
+</dialog>
+
+<template id="tpl-setup-lane">
+  <section class="lane" data-lane="">
+    <header class="lane-head">
+      <span class="lane-tag" data-ref="tag"></span>
+      <h3 class="lane-title" data-ref="title"></h3>
+    </header>
+    <div class="slot" data-ref="slot">
+      <button type="button" class="slot-empty" data-ref="empty">↑ 手札の「<span data-ref="letter"></span>」でお題をえらぶ</button>
+      <div class="slot-card" data-ref="card" hidden>
+        <p class="slot-meta"><span class="diff" data-ref="diff"></span><span class="pts" data-ref="pts"></span></p>
+        <p class="slot-phrase" data-ref="phrase"></p>
+        <p class="slot-hint" data-ref="hint"></p>
+        <button type="button" class="slot-clear" data-ref="clear">外す</button>
+      </div>
+    </div>
+    <label class="prompt-label" data-ref="label">プロンプト</label>
+    <textarea class="prompt" data-ref="prompt" rows="4" spellcheck="false" autocomplete="off"></textarea>
+    <p class="prompt-foot"><span data-ref="help">AIはこの文のつづきを書きます。</span><span class="count" data-ref="count">0/160</span></p>
+  </section>
+</template>
+
+<template id="tpl-live-lane">
+  <section class="lane lane-run" data-lane="">
+    <header class="lane-head">
+      <span class="lane-tag" data-ref="tag"></span>
+      <div class="lane-cue">
+        <p class="slot-meta"><span class="diff" data-ref="diff"></span><span class="pts" data-ref="pts"></span></p>
+        <p class="lane-phrase"><span class="cue-quote">お題</span><span data-ref="phrase"></span></p>
+      </div>
+      <p class="lane-score"><span data-ref="score">0</span><small>点</small></p>
+    </header>
+    <p class="lane-prompt"><span class="lane-prompt-label">プロンプト</span><span data-ref="prompt"></span></p>
+    <ol class="trials" data-ref="trials"></ol>
+  </section>
+</template>
+
+<template id="tpl-trial">
+  <li class="trial" data-state="waiting">
+    <span class="trial-no" data-ref="no"></span>
+    <p class="trial-text"><span data-ref="body"></span><mark data-ref="tail"></mark><span class="caret" aria-hidden="true"></span></p>
+    <span class="stamp" data-ref="stamp"></span>
+  </li>
+</template>
+
+<noscript><p class="noscript">このゲームには JavaScript が必要です。</p></noscript>
+</body>
+</html>
