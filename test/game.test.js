@@ -214,6 +214,7 @@ test('sends the ending-blind system prompt before the player prompt', async () =
     const result = await infer({ prompt: '質問', runId: 'r', signal: new AbortController().signal, onText() {} });
     assert.equal(result.answer, 'はい。');
     assert.deepEqual(body.messages, [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: '質問' }]);
-    assert.deepEqual(challenges.filter(({ text }) => text.length >= 5 && SYSTEM_PROMPT.includes(text)), []);
+    const system = SYSTEM_PROMPT.normalize('NFKC');
+    assert.deepEqual(challenges.filter(({ text }) => system.includes(text.normalize('NFKC'))), []);
   } finally { server.close(); }
 });

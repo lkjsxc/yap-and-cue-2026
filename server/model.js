@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { rules } from './challenges.js';
 
-// Generic and ending-blind on purpose: the player's own prompt is the only lever.
-// Measured on 120 local runs (6 prompt styles) against no system prompt: hits 34 vs 22.
-export const SYSTEM_PROMPT = 'あなたは日本語で答えるアシスタントです。ユーザーが文末の言葉を指定したら、答えの最後の文を必ずその言葉でぴったり終えます。終えたあとに何も付け足しません。';
+// The player's prompt supplies any desired ending. Keep the system message generic.
+export const SYSTEM_PROMPT = 'Write the actual answer in Japanese, in the form requested by the user. '
+  + 'If an exact last phrase is requested, finish naturally with that phrase and stop. '
+  + 'No description of what you will do, no quotation of the request.';
 
 function seedFor(id) {
   return createHash('sha256').update(`yap-cue:${id}`).digest().readUInt32BE(0) & 0x7fffffff;
