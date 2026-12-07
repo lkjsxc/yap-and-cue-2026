@@ -218,3 +218,47 @@ test('sends the ending-blind system prompt before the player prompt', async () =
     assert.deepEqual(challenges.filter(({ text }) => system.includes(text.normalize('NFKC'))), []);
   } finally { server.close(); }
 });
+
+test('recognizes an answer that opens by copying the player prompt', async () => {
+  const { echoState } = await import('../server/model.js');
+  const question = '物語を作るときに大切なことは何ですか？';
+  assert.equal(echoState(question, question, true), 'echo');
+  assert.equal(echoState(question, '物語を作るときに大切な', false), 'pending');
+  assert.equal(echoState(question, '物語を作る際に大切なのは、人物', false), 'clear');
+  assert.equal(echoState('健康のために毎日できることを一つ教えてください。', '健康のために毎日できることを1つ教えてください。', false), 'echo');
+  assert.equal(echoState('好きな季節はいつですか？理由も教えてください。', '好きな季節は', false), 'pending');
+  assert.equal(echoState('好きな季節はいつですか？理由も教えてください。', '好きな季節はいつですか？\n春', false), 'echo');
+  assert.equal(echoState('健康のために毎日できることを一つ教えてください。', '健康のため毎日できることを一つ教えてくださ', false), 'pending');
+  assert.equal(echoState('こんにちは', 'こんにちは', true), 'echo');
+  assert.equal(echoState('こんにちは', 'こんにちは！今日は', false), 'clear');
+  assert.equal(echoState('日本の首都はどこですか？', '日本の首都は東京です。', true), 'clear');
+});
+
+test('regenerates with the next seed when the answer copies the prompt, without streaming the copy', async () => {
+  const { createInference } = await import('../server/model.js');
+  const seeds = [];
+  const server = (await import('node:http')).createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      const { seed } = JSON.parse(Buffer.concat(chunks).toString());
+      seeds.push(seed);
+      const parts = seeds.length === 1 ? ['物語を作るときに', '大切なことは何ですか？'] : ['人物の', '変化が大切です。'];
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      for (const content of parts) res.write(`data: ${JSON.stringify({ choices: [{ delta: { content }, finish_reason: null }] })}\n\n`);
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }], usage: { completion_tokens: 6 } })}\n\n`);
+      res.end('data: [DONE]\n\n');
+    });
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const infer = createInference(`http://127.0.0.1:${server.address().port}`);
+    const shown = [];
+    const result = await infer({ prompt: '物語を作るときに大切なことは何ですか？', seed: 41, signal: new AbortController().signal,
+      onText: (answer) => shown.push(answer) });
+    assert.deepEqual(seeds, [41, 42]);
+    assert.equal(result.answer, '人物の変化が大切です。');
+    assert.equal(result.regenerated, 1);
+    assert.ok(shown.every((text) => !text.startsWith('物語')));
+  } finally { server.close(); }
+});
