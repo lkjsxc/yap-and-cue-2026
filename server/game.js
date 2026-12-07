@@ -4,8 +4,9 @@ import { challengeById, hitsCue, rules } from './challenges.js';
 
 const WAIT = 'queued';
 const RUN = 'running';
-const interrupted = '通信が途中で切れました。もう一度チャレンジしてください。';
 const oneDay = 24 * 60 * 60 * 1000;
+const jstOffset = 9 * 60 * 60 * 1000;
+const interrupted = '生成が途中で止まりました。もう一度お試しください。';
 
 export class GameError extends Error {
   constructor(status, message) {
@@ -14,78 +15,58 @@ export class GameError extends Error {
   }
 }
 
-function cleanLanes(value) {
-  if (!Array.isArray(value) || value.length !== rules.lanes) {
-    throw new GameError(400, `お題を${rules.lanes}つ選んでください。`);
+const digest = (text) => createHash('sha256').update(text).digest('hex');
+
+function cleanPrompt(value) {
+  const prompt = typeof value === 'string' ? value.trim().normalize('NFC') : '';
+  if (!prompt || [...prompt].length > rules.maxPromptChars || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(prompt)) {
+    throw new GameError(400, `${rules.maxPromptChars}文字以内でプロンプトを入力してください。`);
   }
-  const lanes = value.map((lane) => {
-    const challenge = challengeById.get(lane?.challengeId);
-    const prompt = typeof lane?.prompt === 'string' ? lane.prompt.trim().normalize('NFC') : '';
-    if (!challenge || !prompt || [...prompt].length > rules.maxPromptChars || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(prompt)) {
-      throw new GameError(400, `有効なお題と、${rules.maxPromptChars}文字以内のプロンプトを入力してください。`);
-    }
-    return { challengeId: challenge.id, phrase: challenge.phrase, difficulty: challenge.difficulty,
-      points: challenge.points, prompt, score: 0, trials: Array.from({ length: rules.trials }, (_, i) => ({
-        index: i + 1, state: 'waiting', text: '', hit: null,
-      })) };
-  });
-  return lanes;
+  return prompt;
 }
 
-function signature(lanes) {
-  const pairs = lanes.map(({ challengeId, prompt }) => [challengeId, prompt]);
-  return createHash('sha256').update(JSON.stringify(pairs)).digest('hex');
-}
-
-function settleUnfinished(run, error) {
-  run.state = 'failed';
-  run.error = error;
-  for (const lane of run.lanes) {
-    for (const trial of lane.trials) {
-      if (trial.state === 'running' || trial.state === 'waiting') trial.state = 'failed';
-    }
-  }
-}
-
-export function createGame({ dbPath, infer, concurrentRuns = 2, maxWaiting = 24, onError = console.error }) {
+export function createGame({ dbPath, infer, concurrentRuns = 8, maxWaiting = 24, onError = console.error }) {
   const db = new DatabaseSync(dbPath, { timeout: 5000 });
   db.exec(`
     PRAGMA journal_mode = WAL;
-    CREATE TABLE IF NOT EXISTS runs (
-      id TEXT PRIMARY KEY, request_key TEXT UNIQUE, signature TEXT NOT NULL,
-      rank_key TEXT NOT NULL, state TEXT NOT NULL, created_at INTEGER NOT NULL,
-      published INTEGER NOT NULL DEFAULT 0, score INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL
+    CREATE TABLE IF NOT EXISTS cue_runs (
+      id TEXT PRIMARY KEY, request_key TEXT UNIQUE, request_hash TEXT NOT NULL,
+      state TEXT NOT NULL, created_at INTEGER NOT NULL, finished_at INTEGER,
+      score INTEGER NOT NULL DEFAULT 0, entry_id TEXT UNIQUE, removal_hash TEXT, data TEXT NOT NULL
     ) STRICT;
-    CREATE INDEX IF NOT EXISTS board ON runs (published, score DESC, created_at, id);
-    CREATE UNIQUE INDEX IF NOT EXISTS ranked_prompts ON runs (rank_key) WHERE published = 1;
+    CREATE INDEX IF NOT EXISTS cue_board ON cue_runs (score DESC, finished_at, id) WHERE entry_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS cue_finished_at ON cue_runs (finished_at) WHERE state = 'finished';
   `);
-  const find = db.prepare('SELECT * FROM runs WHERE id = ?');
-  const findRequest = db.prepare('SELECT * FROM runs WHERE request_key = ?');
-  const findRank = db.prepare('SELECT id FROM runs WHERE rank_key = ? AND published = 1');
-  const insert = db.prepare('INSERT INTO runs (id, request_key, signature, rank_key, state, created_at, data) VALUES (?, ?, ?, ?, ?, ?, ?)');
-  const update = db.prepare('UPDATE runs SET state = ?, published = ?, score = ?, data = ? WHERE id = ?');
-  const cleanup = db.prepare("DELETE FROM runs WHERE published = 0 AND created_at < ? AND state NOT IN ('queued', 'running')");
-  const rank = db.prepare("SELECT data FROM runs WHERE published = 1 AND json_array_length(data, '$.lanes') = ? ORDER BY score DESC, created_at ASC, id ASC LIMIT 60");
-  const persist = (run) => update.run(run.state, +run.published, run.score, JSON.stringify(run), run.id);
-
-  for (const row of db.prepare("SELECT data FROM runs WHERE state IN ('queued', 'running')").all()) {
-    const run = JSON.parse(row.data);
-    settleUnfinished(run, interrupted);
+  const find = db.prepare('SELECT data FROM cue_runs WHERE id = ?');
+  const findRequest = db.prepare('SELECT id, request_hash FROM cue_runs WHERE request_key = ?');
+  const findEntry = db.prepare('SELECT removal_hash, data FROM cue_runs WHERE entry_id = ?');
+  const insert = db.prepare('INSERT INTO cue_runs (id, request_key, request_hash, state, created_at, data) VALUES (?, ?, ?, ?, ?, ?)');
+  const update = db.prepare('UPDATE cue_runs SET state = ?, finished_at = ?, score = ?, entry_id = ?, removal_hash = ?, data = ? WHERE id = ?');
+  const cleanup = db.prepare("DELETE FROM cue_runs WHERE entry_id IS NULL AND created_at < ? AND state NOT IN ('queued', 'running')");
+  const rank = db.prepare('SELECT data FROM cue_runs WHERE entry_id IS NOT NULL ORDER BY score DESC, finished_at ASC, id ASC LIMIT 20');
+  const today = db.prepare("SELECT count(*) AS plays, coalesce(max(score), 0) AS best FROM cue_runs WHERE state = 'finished' AND finished_at >= ? AND finished_at < ?");
+  function persist(run) {
+    update.run(run.state, run.finishedAt ? Date.parse(run.finishedAt) : null, run.score, run.entryId,
+      run.removalKey ? digest(run.removalKey) : null, JSON.stringify(run), run.id);
+  }
+  function fail(run, message = interrupted) {
+    run.state = 'failed';
+    run.error = message;
     persist(run);
   }
-  cleanup.run(Date.now() - oneDay);
+  for (const row of db.prepare("SELECT data FROM cue_runs WHERE state IN ('queued', 'running')").all()) fail(JSON.parse(row.data));
+  cleanup.run(Date.now() - 2 * oneDay);
 
   const queue = [];
   const live = new Map();
   const active = new Map();
   let closing = false;
-  const prune = setInterval(() => cleanup.run(Date.now() - oneDay), 60 * 60 * 1000);
+  const prune = setInterval(() => cleanup.run(Date.now() - 2 * oneDay), 60 * 60 * 1000);
   prune.unref();
 
   function snapshot(run) {
     return { ...run, queuePosition: run.state === WAIT ? queue.indexOf(run.id) + 1 : 0 };
   }
-
   function load(id) {
     const pending = live.get(id);
     if (pending) return pending;
@@ -94,43 +75,29 @@ export function createGame({ dbPath, infer, concurrentRuns = 2, maxWaiting = 24,
     return JSON.parse(row.data);
   }
 
-  async function playTrial(run, lane, trial, signal) {
-    trial.state = RUN;
-    try {
-      const text = await infer({ prompt: lane.prompt, challengeId: lane.challengeId, index: trial.index, signal,
-        onText: (text) => { if (!signal.aborted) trial.text = text; } });
-      if (signal.aborted) return;
-      trial.text = text;
-      trial.hit = hitsCue(text, lane.phrase);
-      trial.state = 'done';
-      if (trial.hit) {
-        lane.score += lane.points;
-        run.score += lane.points;
-      }
-    } catch (error) {
-      if (signal.aborted) return;
-      trial.state = 'failed';
-      onError('Inference trial failed:', error.message);
-    }
-  }
-
   async function play(run, signal) {
     run.state = RUN;
     persist(run);
-    for (let index = 0; index < rules.trials && !signal.aborted; index++) {
-      await Promise.all(run.lanes.map((lane) => playTrial(run, lane, lane.trials[index], signal)));
-      if (signal.aborted) return;
-      if (run.lanes.some((lane) => lane.trials[index].state === 'failed')) {
-        settleUnfinished(run, '生成が途中で止まりました。もう一度チャレンジしてください。');
-        persist(run);
-        return;
-      }
-      persist(run);
+    const result = await infer({ prompt: run.prompt, runId: run.id, signal,
+      onText: (answer, tokens) => {
+        if (signal.aborted) return;
+        run.answer = answer;
+        run.tokens = tokens;
+      } });
+    if (signal.aborted) return;
+    run.answer = result.answer;
+    run.tokens = result.tokens;
+    run.capped = result.capped;
+    run.hit = hitsCue(run.answer, run.ending);
+    run.tail = [...run.answer.trimEnd()].slice(-8).join('');
+    run.score = run.hit ? run.tokens : 0;
+    run.finishedAt = new Date().toISOString();
+    if (run.hit && run.score > 0) {
+      run.entryId = randomUUID();
+      run.removalKey = randomUUID();
     }
-    if (!signal.aborted) {
-      run.state = 'finished';
-      persist(run);
-    }
+    run.state = 'finished';
+    persist(run);
   }
 
   function schedule() {
@@ -139,11 +106,9 @@ export function createGame({ dbPath, infer, concurrentRuns = 2, maxWaiting = 24,
       const run = live.get(id);
       const controller = new AbortController();
       const task = play(run, controller.signal).catch((error) => {
-        onError('Game execution failed:', error.message);
-        if (!controller.signal.aborted) {
-          settleUnfinished(run, interrupted);
-          persist(run);
-        }
+        if (controller.signal.aborted) return;
+        onError('Inference failed:', error.message);
+        fail(run);
       }).finally(() => {
         active.delete(id);
         live.delete(id);
@@ -154,26 +119,36 @@ export function createGame({ dbPath, infer, concurrentRuns = 2, maxWaiting = 24,
   }
 
   return {
-    open({ lanes: rawLanes }, key) {
-      const lanes = cleanLanes(rawLanes);
-      const fingerprint = signature(lanes);
+    open({ challengeId, prompt: value }, key) {
+      const challenge = challengeById.get(challengeId);
+      if (!challenge) throw new GameError(400, 'お題を選び直してください。');
+      const prompt = cleanPrompt(value);
+      const fingerprint = digest(JSON.stringify([challengeId, prompt]));
       const previous = key ? findRequest.get(key) : undefined;
       if (previous) {
-        if (previous.signature !== fingerprint) throw new GameError(409, '同じ送信IDを別の入力に使えません。');
+        if (previous.request_hash !== fingerprint) throw new GameError(409, '同じ送信IDを別の入力に使えません。');
         return snapshot(load(previous.id));
       }
-      if (closing) throw new GameError(503, '再起動中です。少し待ってから試してください。');
-      if (queue.length >= maxWaiting) throw new GameError(429, 'ただいま満席です。少し待ってからお試しください。');
+      if (closing) throw new GameError(503, '再起動中のため、少し待ってからお試しください。');
+      if (queue.length >= maxWaiting) throw new GameError(429, '満席のため、少し待ってからお試しください。');
       const now = Date.now();
-      const run = { id: randomUUID(), state: WAIT, createdAt: new Date(now).toISOString(),
-        lanes, score: 0, published: false, error: null };
-      insert.run(run.id, key ?? null, fingerprint, fingerprint, WAIT, now, JSON.stringify(run));
+      const run = { id: randomUUID(), state: WAIT, challengeId, ending: challenge.text, prompt,
+        createdAt: new Date(now).toISOString(), finishedAt: null, answer: '', tokens: 0, hit: null, score: 0,
+        capped: false, tail: '', entryId: null, removalKey: null, error: null };
+      insert.run(run.id, key ?? null, fingerprint, WAIT, now, JSON.stringify(run));
       live.set(run.id, run);
       queue.push(run.id);
       schedule();
       return snapshot(run);
     },
     get: (id) => snapshot(load(id)),
+    updatePrompt(id, value) {
+      const run = load(id);
+      if (run.state !== WAIT) throw new GameError(409, '生成が始まったため、次の回で編集してください。');
+      run.prompt = cleanPrompt(value);
+      persist(run);
+      return snapshot(run);
+    },
     cancel(id) {
       const run = load(id);
       if (run.state !== WAIT && run.state !== RUN) return snapshot(run);
@@ -185,37 +160,32 @@ export function createGame({ dbPath, infer, concurrentRuns = 2, maxWaiting = 24,
       if (queued !== -1) live.delete(id);
       return snapshot(run);
     },
-    publish(id, visible) {
-      const run = load(id);
-      if (run.published === visible) return snapshot(run);
-      if (run.state !== 'finished' || run.score === 0) {
-        throw new GameError(409, '得点がある完了済みの結果を公開できます。');
+    removeEntry(id, key) {
+      const row = findEntry.get(id);
+      if (!row || typeof key !== 'string' || digest(key) !== row.removal_hash) {
+        throw new GameError(404, 'このランキング結果は見つかりませんでした。');
       }
-      if (visible && run.lanes.length !== rules.lanes) {
-        throw new GameError(409, `現在は、お題${rules.lanes}つで遊んだ結果を公開できます。`);
-      }
-      if (visible && findRank.get(signature(run.lanes))) {
-        throw new GameError(409, 'このお題とプロンプトの組み合わせはすでにランキングにあります。');
-      }
-      run.published = visible;
+      const run = JSON.parse(row.data);
+      run.entryId = run.removalKey = null;
       persist(run);
       return snapshot(run);
     },
     leaderboard() {
-      return rank.all(rules.lanes).map(({ data }, i) => {
-        const { createdAt, score, lanes } = JSON.parse(data);
-        return { rank: i + 1, score, createdAt, lanes: lanes.map(({ phrase, difficulty, prompt, score }) => ({ phrase, difficulty, prompt, score })) };
+      return rank.all().map(({ data }) => {
+        const { entryId, prompt, ending, score, finishedAt } = JSON.parse(data);
+        return { id: entryId, prompt, ending, score, createdAt: finishedAt };
       });
+    },
+    today() {
+      const start = Math.floor((Date.now() + jstOffset) / oneDay) * oneDay - jstOffset;
+      return today.get(start, start + oneDay);
     },
     async close() {
       closing = true;
       clearInterval(prune);
-      const pending = [...queue, ...active.keys()];
-      for (const id of pending) {
+      for (const id of [...queue, ...active.keys()]) {
         const run = live.get(id);
-        if (run.state !== WAIT && run.state !== RUN) continue;
-        settleUnfinished(run, 'サーバーを再起動しました。もう一度チャレンジしてください。');
-        persist(run);
+        if (run.state === WAIT || run.state === RUN) fail(run, 'サーバーを再起動しました。もう一度お試しください。');
       }
       queue.length = 0;
       const tasks = [...active.values()];

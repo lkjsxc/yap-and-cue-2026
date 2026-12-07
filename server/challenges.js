@@ -1,116 +1,23 @@
-export const rules = Object.freeze({ lanes: 1, trials: 1, maxPromptChars: 160, maxTokens: 160 });
+import { createHash, randomInt } from 'node:crypto';
+import endings from './neon-endings.json' with { type: 'json' };
 
-// Common written and spoken endings. Keep IDs stable when changing the bank.
-const endings = {
-  past: 'ました。',
-  was: 'でした。',
-  is: 'です。',
-  polite: 'ます。',
-  negative: 'ません。',
-  likely: 'でしょう。',
-  right: 'ですね。',
-  youKnow: 'ですよ。',
-  wasRight: 'でしたね。',
-  lets: 'ましょう。',
-  think: 'と思います。',
-  thought: 'と思いました。',
-  said: 'と言いました。',
-  says: 'と言っています。',
-  called: 'と呼ばれています。',
-  considered: 'とされています。',
-  understood: 'と考えられています。',
-  able: 'ことができます。',
-  sometimes: 'ことがあります。',
-  decided: 'ことにしました。',
-  tried: 'してみました。',
-  prepare: 'しておきます。',
-  pleaseDo: 'してください。',
-  pleaseTry: 'してみてください。',
-  please: 'お願いします。',
-  thanks: 'ありがとうございます。',
-  thanksPast: 'ありがとうございました。',
-  congrats: 'おめでとうございます。',
-  waiting: 'お待ちしています。',
-  howWasIt: 'いかがでしたか？',
-  wouldIt: 'でしょうか？',
-  howAbout: 'どうですか？',
-  whatToDo: 'どうしますか？',
-  know: '知っていますか？',
-  understand: 'わかりましたか？',
-  where: 'どこでしょうか？',
-  isThere: 'ありますか？',
-  canYou: 'できますか？',
-  why: 'なぜでしょう？',
-  really: '本当ですか？',
-  maybe: 'かもしれません。',
-  shouldBe: 'はずです。',
-  seems: 'ようです。',
-  so: 'そうです。',
-  soPast: 'そうでした。',
-  seemsLike: 'のようです。',
-  becomes: 'になります。',
-  became: 'になりました。',
-  thereWas: 'がありました。',
-  saw: 'が見えました。',
-  found: 'が見つかりました。',
-  starts: 'が始まります。',
-  ended: 'が終わりました。',
-  needs: 'が必要です。',
-  matters: 'が大切です。',
-  like: 'が好きです。',
-  use: 'を使います。',
-  choose: 'を選びます。',
-  made: 'を作りました。',
-  look: 'を見てください。',
-  remembered: 'を思い出しました。',
-  thatIs: 'ということです。',
-  therefore: 'というわけです。',
-  named: 'という名前です。',
-  means: 'という意味です。',
-  story: 'という話です。',
-  answered: 'と答えました。',
-  heard: 'と聞きました。',
-  same: 'と一緒です。',
-  oneOf: 'のひとつです。',
-  definitely: 'で間違いありません。',
-  only: 'にすぎません。',
-  settled: 'で決まりです。',
-  enough: 'だけで十分です。',
-  continues: 'まで続きます。',
-  because: 'からです。',
-  purpose: 'ためです。',
-  thatsWhy: 'だからです。',
-  thanksTo: 'のおかげです。',
-  lookForward: 'お楽しみに。',
-  tomorrow: 'また明日。',
-  seeYou: 'また会いましょう。',
-  takeCare: '気をつけてください。',
-  safeTrip: 'いってらっしゃい。',
-  backHome: 'ただいま。',
-  welcomeHome: 'おかえりなさい。',
-  night: 'おやすみなさい。',
-  morning: 'おはようございます。',
-  hello: 'こんにちは。',
-  evening: 'こんばんは。',
-  wellThen: 'それでは。',
-  regards: 'よろしくお願いします。',
-  goodWork: 'お疲れさまでした。',
-  afterMeal: 'ごちそうさまでした。',
-  beforeMeal: 'いただきます。',
-  thatsIt: 'ここまでです。',
-  all: '以上です。',
-  wasHelpful: '参考になりましたか？',
-  willYouTry: '試してみませんか？',
-  niceDay: 'よい一日を。',
-};
+export const rules = Object.freeze({ maxPromptChars: 200, maxTokens: 1024 });
 
-export const challenges = Object.entries(endings).map(([id, phrase]) => {
-  const extra = Math.min(10, Math.max(0, [...phrase].length - 4));
-  return Object.freeze({ id, phrase, difficulty: 'ordinary', points: 100 + extra * 5, hint: '' });
-});
-
+export const challenges = endings.map((text) => Object.freeze({
+  id: createHash('sha256').update(text).digest('hex').slice(0, 16),
+  text,
+}));
 export const challengeById = new Map(challenges.map((challenge) => [challenge.id, challenge]));
 
+export function challengeDetails(challenge) {
+  return { ...challenge, bankSize: challenges.length, ...rules };
+}
+
+export function randomChallenge(exclude) {
+  const others = challenges.filter(({ id }) => id !== exclude);
+  return challengeDetails(others[randomInt(others.length)]);
+}
+
 export function hitsCue(answer, cue) {
-  return answer.trimEnd().endsWith(cue);
+  return answer.trimEnd().normalize('NFKC').endsWith(cue.normalize('NFKC'));
 }

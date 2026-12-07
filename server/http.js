@@ -1,11 +1,12 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { challenges, rules } from './challenges.js';
+import { challengeById, challengeDetails, challenges, randomChallenge, rules } from './challenges.js';
 import { GameError } from './game.js';
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
-const runPath = /^\/api\/runs\/([a-f0-9-]{36})(?:\/(publish|events))?$/i;
+const runPath = /^\/api\/runs\/([a-f0-9-]{36})(?:\/(events))?$/i;
+const entryPath = /^\/api\/leaderboard\/([a-f0-9-]{36})$/i;
 const terminalStates = new Set(['finished', 'failed', 'cancelled']);
 const staticTypes = new Map(Object.entries({ html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8',
   js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', svg: 'image/svg+xml',
@@ -31,7 +32,8 @@ function streamRun(res, initial, readRun, activeStreams) {
   const send = (run) => {
     const snapshot = JSON.stringify(run);
     if (snapshot !== previous) {
-      res.write(`event: run\ndata: ${snapshot}\n\n`);
+      const event = run.state === 'running' ? 'token' : run.state;
+      res.write(`event: ${event}\ndata: ${snapshot}\n\n`);
       previous = snapshot;
       writtenAt = Date.now();
     } else if (Date.now() - writtenAt >= 12_000) {
@@ -49,7 +51,7 @@ function streamRun(res, initial, readRun, activeStreams) {
   timer = setInterval(() => {
     if (res.writableEnded) return;
     try { send(readRun()); } catch { res.end(); }
-  }, 80);
+  }, 50);
   timer.unref();
 }
 
@@ -90,7 +92,7 @@ function loadLimiter() {
     }
     const count = (counters.get(key) ?? 0) + 1;
     if (count > 120 || (counters.size >= 2048 && !counters.has(key))) {
-      throw new GameError(429, '送信が続いています。少し待ってからお試しください。');
+      throw new GameError(429, '送信が続いているため、少し待ってからお試しください。');
     }
     counters.set(key, count);
   };
@@ -105,15 +107,22 @@ export function createHttp({ game, webRoot, origin, proxyAddress, ready, onError
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'");
     try {
-      const { pathname } = new URL(req.url, 'http://local.invalid');
+      const { pathname, searchParams } = new URL(req.url, 'http://local.invalid');
       const { method, headers } = req;
       if (pathname === '/healthz' && method === 'GET') {
         const ok = await ready();
         return json(res, ok ? 200 : 503, { ok });
       }
       if (pathname === '/api/challenges' && method === 'GET') return json(res, 200, { challenges, rules });
+      if (pathname === '/api/challenges/random' && method === 'GET') return json(res, 200, randomChallenge(searchParams.get('exclude')));
+      if (pathname.startsWith('/api/challenges/') && method === 'GET') {
+        const challenge = challengeById.get(pathname.slice('/api/challenges/'.length));
+        if (!challenge) throw new GameError(404, 'お題が見つかりませんでした。');
+        return json(res, 200, challengeDetails(challenge));
+      }
       if (pathname === '/api/leaderboard' && method === 'GET') return json(res, 200, { entries: game.leaderboard() });
-      if (pathname.startsWith('/api/') && (method === 'POST' || method === 'DELETE')) {
+      if (pathname === '/api/today' && method === 'GET') return json(res, 200, game.today());
+      if (pathname.startsWith('/api/') && ['POST', 'PATCH', 'DELETE'].includes(method)) {
         const allowed = origin ?? `http://${headers.host}`;
         if (headers.origin && headers.origin !== allowed) throw new GameError(403, '同じサイトから操作してください。');
       }
@@ -129,9 +138,13 @@ export function createHttp({ game, webRoot, origin, proxyAddress, ready, onError
       if (match && uuid.test(match[1])) {
         const [, id, action] = match;
         if (!action && method === 'GET') return json(res, 200, game.get(id));
+        if (!action && method === 'PATCH') return json(res, 200, game.updatePrompt(id, (await body(req)).prompt));
         if (!action && method === 'DELETE') return json(res, 200, game.cancel(id));
         if (action === 'events' && method === 'GET') return streamRun(res, game.get(id), () => game.get(id), activeStreams);
-        if (action === 'publish' && (method === 'POST' || method === 'DELETE')) return json(res, 200, game.publish(id, method === 'POST'));
+      }
+      const entry = entryPath.exec(pathname);
+      if (entry && uuid.test(entry[1]) && method === 'DELETE') {
+        return json(res, 200, game.removeEntry(entry[1], (await body(req)).removalKey));
       }
       if ((method === 'GET' || method === 'HEAD') && !pathname.startsWith('/api/')) {
         const file = pathname === '/' ? 'index.html' : pathname.slice(1);
