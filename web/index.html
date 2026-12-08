@@ -12,14 +12,23 @@
 <script src="game.js" defer></script>
 </head>
 <body>
-<main id="play">
-  <header class="head">
-    <h1>yap&amp;cue</h1>
-    <p id="today" class="today"></p>
-    <a class="to-side" href="#side">ランキング</a>
-  </header>
+<main id="home" class="home" aria-labelledby="home-title">
+  <h1 id="home-title" class="title">yap&amp;cue</h1>
+  <p class="lead">AIにできるだけ長く話させて、答えの最後をお題の言葉でぴったり終わらせるゲームです。</p>
+  <ol class="steps">
+    <li><b>お題を見る</b><span>「ました。」「いかがでしたか？」のような文末がひとつ出ます。</span></li>
+    <li><b>質問を送る</b><span>AIへの質問やお願いをひとつ書いて送ります。答えはその場で書かれていきます。</span></li>
+    <li><b>最後で当てる</b><span>答えの最後がお題と同じなら的中。答えのトークン数がそのまま点数です（最大1,024点）。</span></li>
+  </ol>
+  <p class="fine">お題が途中に出ただけなら「惜しい」で1割の点。ランキングには的中だけが、名前なしで載ります。</p>
+  <p class="start-row"><a id="start" class="go start" href="#play">始める</a></p>
+</main>
 
-  <p class="rule">AIに長く話させて、答えの最後をお題の言葉で終わらせてください。途中に出ただけなら「惜しい」で1割の点です。</p>
+<main id="play" hidden>
+  <header class="head">
+    <a id="to-home" class="home-link" href="./">yap&amp;cue</a>
+    <button type="button" id="to-side" class="text-button to-side">ランキング</button>
+  </header>
 
   <section class="cue" aria-labelledby="cue-label">
     <h2 id="cue-label" class="label">お題</h2>
@@ -27,7 +36,7 @@
     <p class="cue-meta"><span id="cap"></span><button type="button" id="next" class="text-button" disabled>次のお題</button></p>
   </section>
 
-  <form id="ask" class="ask" novalidate>
+  <form id="ask" class="ask" novalidate autocomplete="off">
     <label for="prompt" class="label">AIへの質問</label>
     <textarea id="prompt" name="prompt" rows="2" maxlength="200" autocomplete="off" spellcheck="false"
       placeholder="例：猫の一日について長い物語を書いてください。最後の文はお題の言葉で終えてください。" aria-describedby="count status"></textarea>
@@ -65,6 +74,7 @@
   </section>
   <section id="board" class="board" aria-labelledby="board-title">
     <h2 id="board-title">ランキング</h2>
+    <p id="today" class="today"></p>
     <p class="note">お題で終われた答えの上位20件。同じお題と質問は一番よい1件だけ。名前は出ません。</p>
     <ol id="entries" class="entries"></ol>
     <p id="board-empty" class="note" hidden>まだ誰も的中していません。最初の1件になれます。</p>

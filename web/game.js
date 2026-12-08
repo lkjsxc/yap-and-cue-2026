@@ -1,15 +1,17 @@
-/* yap&cue browser client: one ending, one prompt, one streamed answer. */
+/* yap&cue browser client: a start page, then rounds of one ending, one prompt, one streamed answer. */
 'use strict';
 (() => {
-  const RUN_KEY = 'yapcue.run.v3';
+  // The last cue shown in this tab, only so a reload draws a different one.
+  const CUE_KEY = 'yapcue.cue.v1';
   const MINE_KEY = 'yapcue.mine.v1';
-  // Earlier clients stored these; their runs belong to retired rules, so drop them.
-  const OLD_KEYS = { session: ['yapcue.activeRun', 'yapcue.draft', 'yapcue.run.v2'], local: ['yapcue.recent.v1'] };
+  // Earlier clients stored these. A reload now starts a fresh round (owner, 2026-12-08), so nothing restores runs.
+  const OLD_KEYS = { session: ['yapcue.activeRun', 'yapcue.draft', 'yapcue.run.v2', 'yapcue.run.v3'], local: ['yapcue.recent.v1'] };
   const TERMINAL = new Set(['finished', 'cancelled', 'failed']);
   const EVENTS = ['queued', 'token', 'finished', 'cancelled', 'failed'];
 
   const $ = (id) => document.getElementById(id);
   const el = {
+    home: $('home'), play: $('play'), start: $('start'), toHome: $('to-home'), toSide: $('to-side'),
     today: $('today'), ending: $('ending'), cap: $('cap'), next: $('next'),
     form: $('ask'), prompt: $('prompt'), count: $('count'), go: $('go'), cancel: $('cancel'), status: $('status'),
     answer: $('answer'), tokens: $('tokens'), text: $('answer-text'),
@@ -19,8 +21,9 @@
     entries: $('entries'), boardEmpty: $('board-empty'),
   };
 
-  // board: entry ids currently listed, or null before the first load.
-  const state = { challenge: null, run: null, pending: null, stream: null, poll: 0, busy: false, edit: 0, removed: false, board: null };
+  // board: entry ids currently listed, or null before the first load. round: bumped whenever a round is left,
+  // so replies that arrive afterwards (a submit, a poll, an edit) are dropped instead of painting a new round.
+  const state = { view: null, round: 0, challenge: null, run: null, pending: null, stream: null, poll: 0, busy: false, edit: 0, removed: false, board: null };
 
   // ---------- helpers ----------
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
@@ -79,8 +82,11 @@
     el.next.disabled = true;
     el.another.disabled = true;
     try {
-      const q = state.challenge ? `?exclude=${encodeURIComponent(state.challenge.id)}` : '';
-      showChallenge(await api(`/api/challenges/random${q}`));
+      const last = state.challenge?.id || session((s) => s.getItem(CUE_KEY));
+      const q = last ? `?exclude=${encodeURIComponent(last)}` : '';
+      const c = await api(`/api/challenges/random${q}`);
+      session((s) => s.setItem(CUE_KEY, c.id));
+      showChallenge(c);
       return true;
     } catch {
       setStatus('お題を読み込めませんでした。少し待ってからもう一度押してください。');
@@ -241,8 +247,8 @@
   }
 
   // ---------- run lifecycle ----------
-  function apply(run) {
-    if (!run || typeof run.id !== 'string') return;
+  function apply(run, round = state.round) {
+    if (!run || typeof run.id !== 'string' || round !== state.round) return;
     const previous = state.run?.id === run.id ? state.run : null;
     if (!previous) state.removed = false;
     // A board loaded before this run finished cannot list it yet; wait for the reload that follows.
@@ -298,8 +304,10 @@
     clearTimeout(state.poll);
     const delay = state.run?.state === 'queued' ? 1000 : 250;
     state.poll = setTimeout(async () => {
+      const round = state.round;
       try {
         const run = await api(`/api/runs/${encodeURIComponent(id)}`);
+        if (round !== state.round) return;
         apply(run);
         if (active(run)) pollSoon(id);
       } catch (error) {
@@ -313,7 +321,6 @@
 
   function forget() {
     stopWatching();
-    session((s) => s.removeItem(RUN_KEY));
     state.run = null;
     el.answer.hidden = true;
     setStatus('');
@@ -335,18 +342,20 @@
     el.answer.hidden = true;
     setStatus('送信しています…');
     refresh();
+    const round = state.round;
     try {
       const run = await api('/api/runs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
         body: JSON.stringify({ challengeId, prompt }),
       });
+      if (round !== state.round) return void discard(run);
       state.pending = null;
       state.busy = false;
-      session((s) => s.setItem(RUN_KEY, run.id));
       apply(run);
       if (active(run)) watch(run.id);
     } catch (error) {
+      if (round !== state.round) return;
       state.busy = false;
       if (error.status) state.pending = null;
       setStatus(error.status ? error.message : '送れませんでした。通信を確かめて、もう一度押してください。');
@@ -359,14 +368,16 @@
     clearTimeout(state.edit);
     const run = state.run;
     if (run?.state !== 'queued') return;
+    const round = state.round;
     state.edit = setTimeout(async () => {
       const prompt = el.prompt.value.trim();
       if (!prompt || chars(prompt) > maxChars() || state.run?.id !== run.id || state.run.state !== 'queued') return;
       try {
         apply(await api(`/api/runs/${encodeURIComponent(run.id)}`, {
           method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }),
-        }));
+        }), round);
       } catch (error) {
+        if (round !== state.round) return;
         if (error.status === 409) {
           setStatus('もう生成が始まったので、送った時点の質問で答えています。');
           const current = state.run;
@@ -383,14 +394,66 @@
     const run = state.run;
     if (!active(run)) return;
     el.cancel.disabled = true;
+    const round = state.round;
     try {
-      apply(await api(`/api/runs/${encodeURIComponent(run.id)}`, { method: 'DELETE' }));
+      apply(await api(`/api/runs/${encodeURIComponent(run.id)}`, { method: 'DELETE' }), round);
     } catch (error) {
       setStatus(error.message || '取り消せませんでした。');
     } finally {
       el.cancel.disabled = false;
       el.prompt.focus();
     }
+  }
+
+  // ---------- views: the start page at /, a round at #play ----------
+  // Every way into a round (Start, a reload of #play, Back/Forward) begins a fresh one: a new cue and an empty
+  // box (owner, 2026-12-08). A round left before its answer finished is cancelled, so it stops holding a place
+  // in the queue and cannot land in the ranking where its player could no longer remove it.
+  function discard(run, keepalive = false) {
+    if (active(run)) fetch(`/api/runs/${encodeURIComponent(run.id)}`, { method: 'DELETE', keepalive }).catch(() => {});
+  }
+
+  function abandon(keepalive = false) {
+    discard(state.run, keepalive);
+    state.round += 1;
+    clearTimeout(state.edit);
+    state.pending = null;
+    state.busy = false;
+    forget();
+  }
+
+  async function freshRound() {
+    abandon();
+    state.challenge = null;
+    el.prompt.value = '';
+    el.ending.textContent = '読み込み中…';
+    el.cap.textContent = '';
+    refresh();
+    if (!(await nextChallenge())) el.ending.textContent = 'お題を読み込めませんでした。';
+    // A precise pointer means a keyboard is at hand; on touch, focusing would cover the cue with the keyboard.
+    if (state.view === 'play' && matchMedia('(pointer: fine)').matches) el.prompt.focus();
+  }
+
+  function route() {
+    const view = location.hash === '#play' ? 'play' : 'home';
+    if (view === state.view) return;
+    const from = state.view;
+    state.view = view;
+    el.home.hidden = view !== 'home';
+    el.play.hidden = view !== 'play';
+    document.title = view === 'play' ? 'yap&cue - プレイ中' : 'yap&cue';
+    scrollTo(0, 0);
+    if (view === 'play') freshRound();
+    else {
+      abandon();
+      // Coming back from a round, keep keyboard users on the page's one action.
+      if (from === 'play') el.start.focus({ preventScroll: true });
+    }
+  }
+
+  function go(hash) {
+    history.pushState(null, '', hash || location.pathname + location.search);
+    route();
   }
 
   // ---------- my record (this browser only; nothing is sent) ----------
@@ -445,7 +508,7 @@
   async function loadToday() {
     try {
       const { plays = 0, best = 0 } = await api('/api/today');
-      el.today.textContent = `今日 ${num(plays)}回・最高 ${num(best)}点`;
+      el.today.textContent = `今日のプレイ ${num(plays)}回・最高 ${num(best)}点`;
     } catch { el.today.textContent = ''; }
   }
 
@@ -486,7 +549,7 @@
   const refreshSide = () => { loadBoard(); loadToday(); };
 
   // ---------- init ----------
-  async function init() {
+  function init() {
     for (const k of OLD_KEYS.session) session((s) => s.removeItem(k));
     for (const k of OLD_KEYS.local) { try { localStorage.removeItem(k); } catch { /* storage unavailable */ } }
     el.form.addEventListener('submit', submit);
@@ -501,26 +564,23 @@
       el.prompt.scrollIntoView({ block: 'nearest' });
     });
     el.cancel.addEventListener('click', cancel);
+    el.start.addEventListener('click', (e) => { e.preventDefault(); go('#play'); });
+    el.toHome.addEventListener('click', (e) => { e.preventDefault(); go(''); });
+    el.toSide.addEventListener('click', () => $('side').scrollIntoView({ block: 'start' }));
+    addEventListener('popstate', route);
+    addEventListener('hashchange', route);
+    addEventListener('pagehide', () => abandon(true));
+    // Restored from the back-forward cache: the round there was cancelled on the way out, so start over.
+    addEventListener('pageshow', (e) => { if (e.persisted) { state.view = null; route(); } });
 
     showMine();
     refreshSide();
     // Relative times in the ranking go stale while the page sits open.
     setInterval(() => { if (!document.hidden) refreshSide(); }, 60000);
 
-    const saved = session((s) => s.getItem(RUN_KEY));
-    if (saved) {
-      try {
-        const run = await api(`/api/runs/${encodeURIComponent(saved)}`);
-        // The contract has no GET-by-id for an ending, so borrow the shared limits from a random draw.
-        const limits = await api('/api/challenges/random');
-        showChallenge({ ...limits, id: run.challengeId, text: run.ending });
-        el.prompt.value = run.prompt || '';
-        apply(run);
-        if (active(run)) watch(run.id);
-        return;
-      } catch { session((s) => s.removeItem(RUN_KEY)); }
-    }
-    if (!(await nextChallenge())) el.ending.textContent = 'お題を読み込めませんでした。';
+    // Browsers may refill a form on reload; a round never starts with the previous round's text.
+    el.prompt.value = '';
+    route();
   }
 
   init();
