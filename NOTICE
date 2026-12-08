@@ -4,11 +4,15 @@ Copyright 2026 lkjsxc
 This product was originally created by lkjsxc and is licensed under the
 Apache License, Version 2.0 (see LICENSE).
 
-Third-party parts used by this product (not included in this repository;
-scripts/fetch-runtime.sh downloads them and checks their SHA-256):
+Third-party parts used by this product (weights and runtime are not bundled):
 
-- Liquid AI LFM2.5-1.2B-Instruct QAD Q4_0 (model weights), generates the
-  answers in the game. Licensed under the LFM Open License v1.0:
+- Liquid AI LFM2.5-350M, fine-tuned by lkjsxc on synthetic Japanese
+  transcripts and exported as Q4_K_M for the public game. Model SHA-256:
+  94179a1c89a03ee5383146d17a151800c0f5cf727e0338a38a9d4a2284773f24
+  The base weights are licensed under the LFM Open License v1.0:
+  https://huggingface.co/LiquidAI/LFM2.5-350M/blob/9921cd4d82c0e3986887aa4b376f9446729ef8a3/LICENSE
+- Liquid AI LFM2.5-1.2B-Instruct QAD Q4_0 supplies teacher answers and is
+  the downloadable model for local setup. Licensed under the LFM Open License v1.0:
   https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/blob/8ed288026e23958ad9dfa92d53ed773a8eee7125/LICENSE
 - llama.cpp b13044 (inference runtime), Copyright (c) 2023-2026 The ggml
   authors, MIT License: https://github.com/ggml-org/llama.cpp/blob/b13044/LICENSE
