@@ -62,6 +62,10 @@ def main():
     parser.add_argument('--microbatch', type=int, default=2)
     parser.add_argument('--batch', type=int, default=8)
     parser.add_argument('--max-steps', type=int)
+    # Length penalty: compare per-token log ratios, so a longer chosen answer earns no extra margin,
+    # and optionally subtract alpha * (chosen tokens - rejected tokens) from the margin (R-DPO).
+    parser.add_argument('--length-norm', action='store_true')
+    parser.add_argument('--length-alpha', type=float, default=0.0)
     args = parser.parse_args()
     if args.rank < 1 or (args.alpha is not None and args.alpha < 1):
         parser.error('rank and alpha must be positive')
@@ -128,7 +132,10 @@ def main():
                 nll = -(scores[:,0] / counts[:,0]).sum() / len(group)
                 if pref:
                     delta = scores - reference[micro]
-                    dpo = -F.logsigmoid(args.beta * (delta[:,0] - delta[:,1])).sum() / len(group)
+                    if args.length_norm:
+                        delta = delta / counts
+                    margin = args.beta * (delta[:,0] - delta[:,1]) - args.length_alpha * (counts[:,0] - counts[:,1])
+                    dpo = -F.logsigmoid(margin).sum() / len(group)
                     loss = dpo + args.chosen_weight * nll
                     dpo_loss += dpo.item()
                 else:
