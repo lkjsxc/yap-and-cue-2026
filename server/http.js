@@ -32,7 +32,7 @@ function streamRun(res, initial, readRun, activeStreams) {
   const send = (run) => {
     const snapshot = JSON.stringify(run);
     if (snapshot !== previous) {
-      const event = run.state === 'running' ? 'token' : run.state;
+      const event = run.state === 'running' ? (run.phase === 'thinking' ? 'thinking' : 'token') : run.state;
       res.write(`event: ${event}\ndata: ${snapshot}\n\n`);
       previous = snapshot;
       writtenAt = Date.now();
