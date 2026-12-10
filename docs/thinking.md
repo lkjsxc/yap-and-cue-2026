@@ -80,3 +80,39 @@ latency percentiles. The timing mode measures callbacks, not browser paint.
 See the evaluation report for weights, settings, peak model RSS, comparisons,
 and the recommended deployment decision. Do not select a model on exact-hit
 rate alone: repeated instructions and detached cue fragments can still score.
+
+## Qwen3-0.6B non-thinking candidate (opt-in only)
+
+The Q4_0 candidate uses the same environment-only selection as any other
+model, with explicit reasoning off and a bounded prompt cache. Leave the
+default runtime/model and deployment settings unchanged until the model
+choice is approved. Use the verified model digest from the evaluation report.
+
+```sh
+YAP_MODEL_PATH=/absolute/path/to/qwen3-Q4_0.gguf \
+YAP_MODEL_PORT=19810 YAP_MODEL_SLOTS=8 YAP_CONTEXT_PER_SLOT=3072 \
+YAP_THINKING_BUDGET=0 YAP_MODEL_KV_CACHE_TYPE=q8_0 \
+YAP_MODEL_CACHE_RAM_MIB=128 scripts/run-model.sh
+
+# In another terminal, use a fresh local data directory:
+YAP_BIND=127.0.0.1 YAP_PORT=19811 YAP_MODEL_URL=http://127.0.0.1:19810 \
+YAP_THINKING_BUDGET=0 YAP_CONCURRENT_RUNS=8 \
+YAP_DATA_DIR="$(mktemp -d /tmp/yap-qwen.XXXXXX)" npm start
+```
+
+For deterministic local HTTP evaluation, launch
+`node scripts/player-eval-server.mjs 19810 19811 /tmp/FRESH_DATA_DIR 0`
+instead of the regular app. It uses the real game/HTTP/SSE and SQLite code,
+with a fixed seed per original player-bank prompt. Run the load generator
+separately via `YAP_EVAL_APP_PORT=19811 node scripts/player-eval.mjs 19810 8
+http-full OUTPUT.jsonl 0`. The loopback-only test fixture simulates separate
+players through the existing proxy-aware rate limiter; the production
+application's limiter is unchanged. Place the model and this seeded game
+server in the same memory-limited cgroup when measuring guest fit. The client
+need not reside in that cgroup.
+
+The training scripts under `scripts/training/` use a separate authored
+synthetic dataset, assistant-only non-thinking LoRA SFT, then DPO against
+cue-only, copied, announced, detached and repeated endings. The preparation
+script checks normalized prompt disjointness from the fixed bank and
+specified prior held-out files; evaluation text is never included in training.

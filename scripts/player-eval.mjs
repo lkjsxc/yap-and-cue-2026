@@ -1,7 +1,7 @@
 // Replay the live cue bank through the game's inference and judge, with matched seeds.
-// Usage: node scripts/player-eval.mjs PORT CONCURRENCY full|timing|http OUTPUT [thinking-budget]
-// 'http' replays the timing subset through the actual HTTP/SSE and SQLite game, in a temporary directory.
-import { createHash } from 'node:crypto';
+// Usage: node scripts/player-eval.mjs PORT CONCURRENCY full|timing|http|http-full OUTPUT [thinking-budget]
+// 'http' replays the timing subset (and 'http-full' the full bank) through the actual HTTP/SSE and SQLite game, in a temporary directory.
+import { rows } from './player-bank.mjs';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { once } from 'node:events';
 import { createGame } from '../server/game.js';
 import { createHttp } from '../server/http.js';
-import { challenges, judgeAnswer, rules } from '../server/challenges.js';
+import { challenges, judgeAnswer } from '../server/challenges.js';
 import { createInference, echoState } from '../server/model.js';
 const [port, concurrency, set, output, budget] = process.argv.slice(2);
 // Keep all experiment-only prompt/sampling changes outside the production inference route.
@@ -60,40 +60,32 @@ const infer = !planBudget ? direct : async input => {
   try { return { ...await direct(input), reasoningTokens: count }; }
   finally { planByPrompt.delete(input.prompt); }
 };
-const topics = ['雨の日の図書館で出会った二人', '海辺の町で見つけた不思議な手紙', '古い時計を修理する職人', '初めて登山する学生', '夜空を観察する子供'];
-const explanations = ['雲ができる仕組み', '植物が光を利用する仕組み', '電車が走る仕組み', '地震に備える方法', '読書の楽しさ'];
-const rows = challenges.flatMap(({ text: cue, example }, i) => {
-  const ending = `最後は「${cue}」で終えてください。`;
-  const prefix = example.slice(0, -ending.length);
-  const long = i % 2 === 0 ? `${topics[i % topics.length]}について、登場人物の行動や気持ちが伝わる物語を丁寧に書いてください。` : `${explanations[i % explanations.length]}について、初めて知る人にも分かるように、具体例を交えて詳しく説明してください。`;
-  return [
-    { cue, prompt: example, kind: 'placeholder' },
-    { cue, prompt: long + ending, kind: 'long' },
-    { cue, prompt: prefix.replace(/\d+文で/u, '3文で') + '箇条書きや見出しを使わず、本文だけを書いてください。' + ending, kind: 'constraint' },
-  ].map((row) => ({ ...row, index: i, seed: createHash('sha256').update(`${row.kind}:${cue}`).digest().readUInt32BE(0) & 0x7fffffff }));
-});
-if (rows.some(({prompt}) => [...prompt].length > rules.maxPromptChars)) throw Error('Prompt exceeds player limit');
-const jobs = set === 'full' ? rows : rows.filter(({index}) => [0, 13, 25, 38, 51, 64, 77, 96].includes(index));
+const jobs = ['full', 'http-full'].includes(set) ? rows : rows.filter(({index}) => [0, 13, 25, 38, 51, 64, 77, 96].includes(index));
 const normalized = s => s.normalize('NFKC').replace(/\s+/gu, '');
 const recital = (prompt, answer, cue) => {
   const p = normalized(prompt), a = normalized(answer), c = normalized(cue);
   return !!a && (echoState(prompt, answer, true) === 'echo' || p.includes(a) || a === c || a === `「${c}」`);
 };
-if (!['full', 'timing', 'http'].includes(set) || !Number.isInteger(Number(concurrency)) || Number(concurrency) < 1 || Number(concurrency) > 8) throw Error('Invalid workload');
+if (!['full', 'timing', 'http', 'http-full'].includes(set) || !Number.isInteger(Number(concurrency)) || Number(concurrency) < 1 || Number(concurrency) > 8) throw Error('Invalid workload');
 const seeds = new Map(rows.map(({ prompt, seed }) => [prompt, seed]));
 const ids = new Map(challenges.map(({ text, id }) => [text, id]));
 let directory, game, server, origin;
-if (set === 'http') {
+const externalPort = process.env.YAP_EVAL_APP_PORT;
+if (externalPort !== undefined && (!/^[0-9]+$/.test(externalPort) || Number(externalPort) < 1 || Number(externalPort) > 65535 || !['http', 'http-full'].includes(set))) throw Error('Invalid local evaluation app port');
+if (externalPort && (experimentSystem !== undefined || Object.keys(experimentExtra).length || planBudget)) throw Error('External replay app does not accept client-side model overrides');
+if (externalPort) {
+  origin = `http://127.0.0.1:${externalPort}`;
+} else if (['http', 'http-full'].includes(set)) {
   directory = await mkdtemp(join(tmpdir(), 'yap-player-eval-'));
   game = createGame({ dbPath: join(directory, 'scores.sqlite3'), concurrentRuns: Number(concurrency),
     infer: input => infer({ ...input, seed: seeds.get(input.prompt) }) });
-  server = createHttp({ game, ready: async () => true }).listen(0, '127.0.0.1');
+  server = createHttp({ game, proxyAddress: '127.0.0.1', ready: async () => true }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   origin = `http://127.0.0.1:${server.address().port}`;
 }
-async function replayHttp(job, seenThinking, seenAnswer) {
+async function replayHttp(job, seenThinking, seenAnswer, client) {
   const signal = AbortSignal.timeout(240_000);
-  const opened = await fetch(`${origin}/api/runs`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  const opened = await fetch(`${origin}/api/runs`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-real-ip': client },
     body: JSON.stringify({ challengeId: ids.get(job.cue), prompt: job.prompt }), signal });
   if (!opened.ok) throw Error(`Open HTTP ${opened.status}`);
   const { id } = await opened.json();
@@ -117,7 +109,9 @@ async function replayHttp(job, seenThinking, seenAnswer) {
 }
 writeFileSync(output, '');
 let next = 0;
-async function worker() {
+async function worker(index) {
+  // Keep each simulated player below the real app rate limit, even on the fast baseline.
+  const client = `127.0.${set === 'http-full' ? 20 : Number(concurrency)}.${index + 2}`;
   for (;;) {
     const job = jobs[next++]; if (!job) return;
     const start = performance.now(); let first = null, firstAnswer = null;
@@ -125,7 +119,7 @@ async function worker() {
     try {
       const seenThinking = () => { first ??= performance.now() - start; };
       const seenAnswer = () => { first ??= performance.now() - start; firstAnswer ??= performance.now() - start; };
-      result = set === 'http' ? await replayHttp(job, seenThinking, seenAnswer) :
+      result = ['http', 'http-full'].includes(set) ? await replayHttp(job, seenThinking, seenAnswer, client) :
         await infer({ prompt: job.prompt, seed: job.seed, runId: String(job.seed), signal: new AbortController().signal,
           onThinking: seenThinking, onText: (text) => { if (text) seenAnswer(); } });
       result = { ...result, ...judgeAnswer(result.answer, job.cue, result.tokens), recital: recital(job.prompt, result.answer, job.cue), chars: [...result.answer].length };
@@ -134,7 +128,7 @@ async function worker() {
   }
 }
 try {
-  await Promise.all(Array.from({length: Number(concurrency)}, worker));
+  await Promise.all(Array.from({length: Number(concurrency)}, (_, index) => worker(index)));
 } finally {
   if (server) {
     server.closeAllConnections(); server.close(); await game.close(); await rm(directory, { recursive: true, force: true });
