@@ -15,7 +15,7 @@
     today: $('today'), ending: $('ending'), cap: $('cap'), next: $('next'),
     form: $('ask'), prompt: $('prompt'), count: $('count'), go: $('go'), cancel: $('cancel'), status: $('status'),
     answer: $('answer'), tokens: $('tokens'), text: $('answer-text'),
-    result: $('result'), verdict: $('verdict'), compare: $('compare'), entry: $('entry'),
+    result: $('result'), verdict: $('verdict'), compare: $('compare'), tip: $('tip'), entry: $('entry'),
     retry: $('retry'), another: $('another'),
     mine: $('mine'), mineSummary: $('mine-summary'), mineList: $('mine-list'),
     entries: $('entries'), boardEmpty: $('board-empty'),
@@ -181,6 +181,8 @@
     el.compare.hidden = true;
     el.compare.textContent = '';
     const result = run.state === 'finished' ? resultOf(run) : null;
+    // A miss gets one line on how to aim; the start page says the same, but players who skip it only see this.
+    el.tip.hidden = result !== 'miss';
     if (result === 'hit') {
       el.verdict.textContent = `的中　+${num(run.score)}点`;
     } else if (result) {

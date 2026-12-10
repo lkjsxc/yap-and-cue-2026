@@ -158,6 +158,7 @@ a.go:hover { background: #1c4176; }
 .verdict.miss, .verdict.off { color: var(--muted); }
 .verdict.off { font-size: 1rem; font-weight: 400; }
 .compare { color: var(--muted); font-size: 0.875rem; }
+.tip { margin-top: 0.125rem; color: var(--muted); font-size: 0.8125rem; }
 .compare b { color: var(--ink); white-space: pre-wrap; }
 .entry { margin-top: 0.25rem; color: var(--muted); font-size: 0.875rem; }
 .entry .text-button { margin-left: 0.75rem; }
