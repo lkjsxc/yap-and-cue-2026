@@ -17,7 +17,7 @@
   <p class="lead">AIにできるだけ長く話させて、答えの最後をお題の言葉でぴったり終わらせるゲームです。</p>
   <ol class="steps">
     <li><b>お題を見る</b><span>「ました。」「いかがでしたか？」のような文末がひとつ出ます。</span></li>
-    <li><b>質問を送る</b><span>AIへの質問やお願いをひとつ書いて送ります。答えはその場で書かれていきます。</span></li>
+    <li><b>質問を送る</b><span>AIへの質問やお願いをひとつ書いて送ります。お題が自然に最後に来る話題を選ぶと当たりやすくなります。</span></li>
     <li><b>最後で当てる</b><span>答えの最後がお題と同じなら的中。答えのトークン数がそのまま点数です（最大1,024点）。</span></li>
   </ol>
   <p class="fine">お題が途中に出ただけなら「惜しい」で1割の点。ランキングには的中だけが、名前なしで載ります。</p>
@@ -39,7 +39,7 @@
   <form id="ask" class="ask" novalidate autocomplete="off">
     <label for="prompt" class="label">AIへの質問</label>
     <textarea id="prompt" name="prompt" rows="2" maxlength="200" autocomplete="off" spellcheck="false"
-      placeholder="例：猫の一日について長い物語を書いてください。最後の文はお題の言葉で終えてください。" aria-describedby="count status"></textarea>
+      placeholder="例：好きな食べ物の紹介を5文で書いてください。最後はお題の言葉で終えてください。" aria-describedby="count status"></textarea>
     <div class="actions">
       <button type="submit" id="go" class="go" disabled>送る</button>
       <button type="button" id="cancel" class="text-button" hidden>取り消す</button>

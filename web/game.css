@@ -175,6 +175,9 @@ a.go:hover { background: #1c4176; }
 .mine-list .score { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
 .mine-list .miss { color: var(--muted); }
 .mine-list .q { grid-column: 1 / -1; color: var(--muted); font-size: 0.8125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mine-list .own { grid-column: 1 / -1; color: var(--muted); font-size: 0.8125rem; }
+/* This browser's own ranked hits carry their 消す link; the row gets a faint mark so it is easy to find. */
+.own .text-button { min-height: 0; margin-left: 0.75rem; padding-block: 0.25rem; font-size: 0.8125rem; }
 
 .board h2 { font-size: 1rem; }
 .board > .note { margin-top: 0.125rem; }
@@ -185,6 +188,7 @@ a.go:hover { background: #1c4176; }
 .entries .q { grid-column: 2 / -1; white-space: pre-wrap; }
 .entries .meta { grid-column: 2 / -1; color: var(--muted); font-size: 0.8125rem; }
 .entries .top { grid-row: 1; grid-column: 2; }
+.entries li.own { background: var(--blue-soft); padding-inline: 0.25rem; }
 
 /* Tall enough screens: play fills exactly one screen. The answer box takes whatever height is left, so
    nothing in a play needs page scrolling; the record and ranking sit below (phones) or beside (desktop).

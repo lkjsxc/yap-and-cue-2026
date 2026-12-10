@@ -24,6 +24,9 @@
   // board: entry ids currently listed, or null before the first load. round: bumped whenever a round is left,
   // so replies that arrive afterwards (a submit, a poll, an edit) are dropped instead of painting a new round.
   const state = { view: null, round: 0, challenge: null, run: null, pending: null, stream: null, poll: 0, busy: false, edit: 0, removed: false, board: null };
+  // Removal keys of this browser's ranked hits, newest first. A reload starts a fresh round, so the key lives with
+  // the local record and the hit can still be taken down later. 20 matches the board's length.
+  const KEEP_KEYS = 20;
 
   // ---------- helpers ----------
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
@@ -72,9 +75,9 @@
     el.ending.textContent = c.text;
     el.cap.textContent = `最大 ${num(c.maxTokens)} トークン・1トークン1点`;
     el.prompt.maxLength = maxChars();
-    // The server's system prompt lands on an ending only when asked and stops early unless asked for length,
-    // so the example asks for both.
-    el.prompt.placeholder = `例：猫の一日について長い物語を書いてください。最後の文は「${c.text}」で終えてください。`;
+    // Each cue has its own example: a short request whose topic ends naturally on the cue. The live model lands
+    // these far more often than a long story told to end on the cue (measured: report yap-cue-play-1210).
+    el.prompt.placeholder = `例：${c.example || `好きな食べ物の紹介を5文で書いてください。最後は「${c.text}」で終えてください。`}`;
     refresh();
   }
 
@@ -214,25 +217,30 @@
     b.type = 'button';
     b.className = 'text-button';
     b.textContent = '載せたくない場合は消す';
-    b.addEventListener('click', () => removeEntry(run, b));
+    b.addEventListener('click', async () => {
+      const error = await removeEntry(run.entryId, run.removalKey, b);
+      if (error) el.entry.append(` ${error}`);
+      else el.retry.focus();
+    });
     el.entry.append(b);
   }
 
-  async function removeEntry(run, button) {
+  // Takes one of this browser's hits off the ranking. Returns an error message, or nothing when it is gone.
+  async function removeEntry(entryId, removalKey, button) {
     button.disabled = true;
     try {
-      await api(`/api/leaderboard/${encodeURIComponent(run.entryId)}`, {
+      await api(`/api/leaderboard/${encodeURIComponent(entryId)}`, {
         method: 'DELETE', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ removalKey: run.removalKey }),
+        body: JSON.stringify({ removalKey }),
       });
-      state.removed = true;
-      paintEntry(run);
-      el.retry.focus();
-      loadBoard();
     } catch (error) {
-      button.disabled = false;
-      el.entry.append(` ${error.message}`);
+      // 404: already removed (say, from another tab), so the key is spent either way.
+      if (error.status !== 404) { button.disabled = false; return error.message; }
     }
+    forgetKey(entryId);
+    if (state.run?.entryId === entryId) { state.removed = true; paintEntry(state.run); }
+    showMine();
+    loadBoard();
   }
 
   function paintStatus(run, previous) {
@@ -460,9 +468,35 @@
   function readMine() {
     try {
       const m = JSON.parse(localStorage.getItem(MINE_KEY) || 'null');
-      if (m && Array.isArray(m.recent)) return { plays: m.plays | 0, hits: m.hits | 0, best: m.best | 0, recent: m.recent.slice(0, 5) };
+      if (m && Array.isArray(m.recent)) {
+        const keys = Array.isArray(m.keys) ? m.keys.filter((k) => typeof k?.entryId === 'string' && typeof k.removalKey === 'string') : [];
+        return { plays: m.plays | 0, hits: m.hits | 0, best: m.best | 0, recent: m.recent.slice(0, 5), keys: keys.slice(0, KEEP_KEYS) };
+      }
     } catch { /* unreadable: start over */ }
-    return { plays: 0, hits: 0, best: 0, recent: [] };
+    return { plays: 0, hits: 0, best: 0, recent: [], keys: [] };
+  }
+
+  const writeMine = (m) => { try { localStorage.setItem(MINE_KEY, JSON.stringify(m)); } catch { /* storage unavailable */ } };
+  const keyFor = (entryId) => entryId && readMine().keys.find((k) => k.entryId === entryId)?.removalKey;
+
+  function forgetKey(entryId) {
+    const m = readMine();
+    m.keys = m.keys.filter((k) => k.entryId !== entryId);
+    for (const r of m.recent) if (r.entryId === entryId) r.removed = true;
+    writeMine(m);
+  }
+
+  // A small 消す button for a hit this browser holds the key to; only the key's holder may remove an entry.
+  function removeButton(entryId, label) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'text-button';
+    b.textContent = label;
+    b.addEventListener('click', async () => {
+      const error = await removeEntry(entryId, keyFor(entryId), b);
+      if (error) b.after(` ${error}`);
+    });
+    return b;
   }
 
   function record(run) {
@@ -475,9 +509,11 @@
     m.plays += 1;
     if (result === 'hit') m.hits += 1;
     m.best = Math.max(m.best, score);
-    m.recent.unshift({ id: run.id, ending: run.ending || state.challenge?.text || '', prompt: run.prompt || '', hit: result === 'hit', result, score });
+    m.recent.unshift({ id: run.id, ending: run.ending || state.challenge?.text || '', prompt: run.prompt || '', hit: result === 'hit', result, score,
+      entryId: run.entryId || null });
     m.recent = m.recent.slice(0, 5);
-    try { localStorage.setItem(MINE_KEY, JSON.stringify(m)); } catch { /* storage unavailable */ }
+    if (run.entryId && run.removalKey) m.keys = [{ entryId: run.entryId, removalKey: run.removalKey }, ...m.keys].slice(0, KEEP_KEYS);
+    writeMine(m);
     showMine();
   }
 
@@ -500,6 +536,13 @@
       q.className = 'q';
       q.textContent = r.prompt;
       li.append(ending, score, q);
+      if (r.entryId && (r.removed || keyFor(r.entryId))) {
+        const own = document.createElement('span');
+        own.className = 'own';
+        if (r.removed) own.textContent = 'ランキングから消しました';
+        else own.append('ランキングに載っています', removeButton(r.entryId, '消す'));
+        li.append(own);
+      }
       el.mineList.append(li);
     }
   }
@@ -535,6 +578,10 @@
         const meta = document.createElement('span');
         meta.className = 'meta';
         meta.textContent = ago(entry.createdAt);
+        if (keyFor(entry.id)) {
+          li.classList.add('own');
+          meta.append('・自分の記録', removeButton(entry.id, '消す'));
+        }
         li.append(rank, ending, score, q, meta);
         el.entries.append(li);
       });

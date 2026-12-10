@@ -47,6 +47,14 @@ test('uses the Neon bank unchanged and checks the NFKC-normalized ending', () =>
   assert.equal(hitsCue('おやすみなさい。', 'おやすみなさい'), false);
 });
 
+test('every cue has a sample request that names it and fits the prompt box', () => {
+  for (const { text, example } of challenges) {
+    assert.equal(typeof example, 'string', text);
+    assert(example.endsWith(`最後は「${text}」で終えてください。`), example);
+    assert([...example].length <= rules.maxPromptChars, example);
+  }
+});
+
 test('judges hit, near, near at the cap, miss and NFKC variants', () => {
   assert.deepEqual(judgeAnswer('昨日は走りました。\n', 'ました。', 120), { result: 'hit', hit: true, score: 120 });
   assert.deepEqual(judgeAnswer('走りました。でも今日は雨です。', 'ました。', 37), { result: 'near', hit: false, score: 3 });
@@ -158,7 +166,8 @@ test('HTTP exposes random cues and real progress, and a submission can be retrie
     assert.equal(cue.bankSize, 100);
     assert.notEqual(cue.id, challengeId);
     const cueDetails = await (await fetch(`${origin}/api/challenges/${challengeId}`)).json();
-    assert.deepEqual(cueDetails, { id: challengeId, text: 'ました。', bankSize: 100, maxTokens: 1024, maxPromptChars: 200 });
+    assert.deepEqual(cueDetails, { id: challengeId, text: 'ました。', example: challenges.find(({ id }) => id === challengeId).example,
+      bankSize: 100, maxTokens: 1024, maxPromptChars: 200 });
     const unknown = await fetch(`${origin}/api/challenges/unavailable`);
     assert.equal(unknown.status, 404);
     assert.deepEqual(await unknown.json(), { error: 'お題が見つかりませんでした。' });
