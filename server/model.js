@@ -45,13 +45,31 @@ export function echoState(prompt, answer, done) {
   return 'pending';
 }
 
-export function createInference(endpoint, timeout = 120_000) {
-  const attempt = async ({ prompt, seed, signal, onText, guard }) => {
+// llama.cpp's completion_tokens includes hidden reasoning and delimiters. For a thinking-capable
+// route the score is the model's tokenization of the visible answer only, not generation usage.
+export function createInference(endpoint, timeout = 120_000, { thinkingBudget } = {}) {
+  if (thinkingBudget !== undefined && (!Number.isInteger(thinkingBudget) || thinkingBudget < 0 || thinkingBudget > rules.maxTokens)) {
+    throw new Error('Invalid thinking budget');
+  }
+  const answerTokens = async (answer, signal) => {
+    if (!answer) return 0;
+    const response = await fetch(new URL('/tokenize', endpoint), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      signal,
+      body: JSON.stringify({ content: answer, add_special: false, parse_special: false }),
+    });
+    if (!response.ok) { await response.body?.cancel(); throw new Error('Answer tokenization failed'); }
+    const { tokens } = await response.json();
+    if (!Array.isArray(tokens) || !tokens.every(Number.isInteger)) throw new Error('Invalid answer tokenization');
+    return Math.min(rules.maxTokens, tokens.length);
+  };
+  const attempt = async ({ prompt, seed, signal, onText, onThinking, guard }) => {
     const local = new AbortController();
+    const attemptSignal = AbortSignal.any([signal, local.signal, AbortSignal.timeout(timeout)]);
     const response = await fetch(new URL('/v1/chat/completions', endpoint), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.any([signal, local.signal, AbortSignal.timeout(timeout)]),
+      signal: attemptSignal,
       body: JSON.stringify({
         messages: [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: prompt }],
         stream: true,
@@ -71,6 +89,10 @@ export function createInference(endpoint, timeout = 120_000) {
     let tokens = 0;
     let finalTokens;
     let finishReason;
+    let reasoningTokens = 0;
+    let beforeAnswer = 0;
+    let generated = 0;
+    let sawReasoning = false;
     let held = guard;
     let echo = false;
     const emit = () => {
@@ -90,16 +112,38 @@ export function createInference(endpoint, timeout = 120_000) {
       if (event.error) throw new Error('Inference stream error');
       const choice = event.choices?.[0];
       const text = choice?.delta?.content;
+      const reasoning = choice?.delta?.reasoning_content;
       const predicted = event.timings?.predicted_n;
+      const prior = generated;
+      if (Number.isInteger(predicted) && predicted >= generated && predicted <= rules.maxTokens) generated = predicted;
       if (choice?.finish_reason) finishReason = choice.finish_reason;
       if (Number.isInteger(event.usage?.completion_tokens)) finalTokens = event.usage.completion_tokens;
-      if (typeof text === 'string' && text) answer += text;
-      if (answer.length > 65_536) throw new Error('Oversized inference response');
-      if (Number.isInteger(predicted) && predicted > tokens && predicted <= rules.maxTokens) {
-        tokens = predicted;
-        emit();
-      } else if (typeof text === 'string' && text) {
-        emit();
+      if (typeof reasoning === 'string' && reasoning) {
+        // The runtime separates the thinking phase from the answer. Never retain or relay its text.
+        if (answer) throw new Error('Unexpected reasoning after answer');
+        sawReasoning = true;
+        reasoningTokens = Math.max(reasoningTokens + 1, generated);
+        onThinking(reasoningTokens);
+      }
+      if (thinkingBudget !== undefined || sawReasoning) {
+        // Only answer deltas advance the visible token estimate. The final score is retokenized.
+        if (typeof text === 'string' && text) {
+          if (!answer) beforeAnswer = reasoning ? generated : prior;
+          answer += text;
+          if (/<\/?think>/iu.test(answer)) throw new Error('Unparsed reasoning tag');
+          if (answer.length > 65_536) throw new Error('Oversized inference response');
+          tokens = Math.max(tokens, generated - beforeAnswer);
+          emit();
+        }
+      } else {
+        if (typeof text === 'string' && text) answer += text;
+        if (answer.length > 65_536) throw new Error('Oversized inference response');
+        if (Number.isInteger(predicted) && predicted > tokens && predicted <= rules.maxTokens) {
+          tokens = predicted;
+          emit();
+        } else if (typeof text === 'string' && text) {
+          emit();
+        }
       }
     };
     try {
@@ -123,14 +167,15 @@ export function createInference(endpoint, timeout = 120_000) {
       throw new Error('Incomplete token usage or stop reason');
     }
     if (held && echoState(prompt, answer, true) === 'echo') return { echo: true };
-    if (held) onText(answer, tokens);
-    return { answer, tokens: finalTokens, capped: finishReason === 'length' };
+    if (thinkingBudget !== undefined || sawReasoning) finalTokens = await answerTokens(answer, attemptSignal);
+    if (held && answer) onText(answer, finalTokens);
+    return { answer, tokens: finalTokens, capped: finishReason === 'length', reasoningTokens };
   };
 
   // Up to two regenerations; the last attempt streams whatever it produces.
-  return async ({ prompt, runId, seed = seedFor(runId), signal, onText }) => {
+  return async ({ prompt, runId, seed = seedFor(runId), signal, onText, onThinking = () => {} }) => {
     for (let retry = 0; ; retry++) {
-      const result = await attempt({ prompt, seed: (seed + retry) & 0x7fffffff, signal, onText, guard: retry < 2 });
+      const result = await attempt({ prompt, seed: (seed + retry) & 0x7fffffff, signal, onText, onThinking, guard: retry < 2 });
       if (!result.echo) return { ...result, regenerated: retry };
     }
   };

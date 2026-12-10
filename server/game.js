@@ -79,12 +79,22 @@ export function createGame({ dbPath, infer, concurrentRuns = 8, maxWaiting = 24,
     run.state = RUN;
     persist(run);
     const result = await infer({ prompt: run.prompt, runId: run.id, signal,
+      onThinking: (thinkingTokens) => {
+        if (signal.aborted) return;
+        run.phase = 'thinking';
+        run.thinkingTokens = thinkingTokens;
+        run.answer = '';
+        run.tokens = 0;
+      },
       onText: (answer, tokens) => {
         if (signal.aborted) return;
+        if (answer) run.phase = 'answering';
         run.answer = answer;
         run.tokens = tokens;
       } });
     if (signal.aborted) return;
+    run.phase = 'answering';
+    run.thinkingTokens = result.reasoningTokens ?? 0;
     run.answer = result.answer;
     run.tokens = result.tokens;
     run.capped = result.capped;
@@ -136,7 +146,7 @@ export function createGame({ dbPath, infer, concurrentRuns = 8, maxWaiting = 24,
       const now = Date.now();
       const run = { id: randomUUID(), state: WAIT, challengeId, ending: challenge.text, prompt,
         createdAt: new Date(now).toISOString(), finishedAt: null, answer: '', tokens: 0, hit: null, result: null, score: 0,
-        capped: false, tail: '', entryId: null, removalKey: null, error: null };
+        phase: 'waiting', thinkingTokens: 0, capped: false, tail: '', entryId: null, removalKey: null, error: null };
       insert.run(run.id, key ?? null, fingerprint, WAIT, now, JSON.stringify(run));
       live.set(run.id, run);
       queue.push(run.id);

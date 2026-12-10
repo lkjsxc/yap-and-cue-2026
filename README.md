@@ -50,6 +50,8 @@ node scripts/benchmark.mjs http://127.0.0.1:8426 20 long
 
 負荷テストはローカル専用です。`long` は長めの出力を促します。公開中のサイトには負荷テストを実行しません。
 
+[Thinking server configuration and SSE contract](docs/thinking.md)
+
 ## 使用したAI・外部ソフトウェア
 
 - Claude Opus 5.5 は、ゲームのルール設計、画面のデザインと実装、紹介動画の構成とナレーション原稿、応募文に使用しました。

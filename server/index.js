@@ -16,7 +16,8 @@ const port = integer('YAP_PORT', 8426, 1, 65535);
 const endpoint = new URL(process.env.YAP_MODEL_URL ?? 'http://127.0.0.1:8427');
 const directory = resolve(process.env.YAP_DATA_DIR ?? 'var');
 mkdirSync(directory, { recursive: true, mode: 0o700 });
-const game = createGame({ dbPath: resolve(directory, 'scores.sqlite3'), infer: createInference(endpoint),
+const thinkingBudget = process.env.YAP_THINKING_BUDGET === undefined ? undefined : integer('YAP_THINKING_BUDGET', 0, 0, 1024);
+const game = createGame({ dbPath: resolve(directory, 'scores.sqlite3'), infer: createInference(endpoint, 120_000, { thinkingBudget }),
   concurrentRuns: integer('YAP_CONCURRENT_RUNS', 8, 1, 8), maxWaiting: 24 });
 const server = createHttp({ game, webRoot: fileURLToPath(new URL('../web/', import.meta.url)),
   origin: process.env.YAP_ORIGIN, proxyAddress: process.env.YAP_PROXY_ADDRESS,
