@@ -12,7 +12,7 @@ For a model with native reasoning, use the same explicit budget in both processe
 ```sh
 YAP_MODEL_PATH=/absolute/path/to/verified-model.gguf \
 YAP_THINKING_BUDGET=64 YAP_MODEL_SLOTS=8 \
-YAP_MODEL_KV_CACHE_TYPE=q8_0 scripts/run-model.sh
+YAP_MODEL_KV_CACHE_TYPE=q8_0 YAP_MODEL_CACHE_RAM_MIB=128 scripts/run-model.sh
 ```
 
 ```sh
@@ -24,7 +24,11 @@ measured model, budget and slot count in the evaluation report. The two-core
 runtime uses llama.cpp b13044. `YAP_THINKING_BUDGET=0` disables reasoning explicitly
 and still counts visible-answer tokens, for a matched non-thinking control.
 Omitting the cache setting retains f16 K/V; `q8_0` selects the smaller K/V cache
-for supported models. Match the model URL and ports when using isolated tests.
+for supported models. `YAP_MODEL_CACHE_RAM_MIB` limits llama.cpp’s separate
+prompt-cache RAM (`0` disables it); the runtime otherwise defaults to 8192 MiB.
+A small timing run does not establish sustained memory fit: the cache can grow
+over repeated requests. This setting is not a whole-process memory limit.
+Match the model URL and ports when using isolated tests.
 
 The runtime's `max_tokens=1024` includes reasoning and answer generation. The
 thinking budget limits the reasoning portion; it does not guarantee an answer

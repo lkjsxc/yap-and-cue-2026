@@ -18,6 +18,11 @@ case "${YAP_MODEL_KV_CACHE_TYPE:-f16}" in
     q8_0) set -- "$@" --cache-type-k q8_0 --cache-type-v q8_0 ;;
     *) echo 'Invalid YAP_MODEL_KV_CACHE_TYPE' >&2; exit 1 ;;
 esac
+if [ -n "${YAP_MODEL_CACHE_RAM_MIB+x}" ]; then
+    cache_ram=$YAP_MODEL_CACHE_RAM_MIB
+    case "$cache_ram" in ''|*[!0-9]*) echo 'Invalid YAP_MODEL_CACHE_RAM_MIB' >&2; exit 1;; esac
+    set -- "$@" --cache-ram "$cache_ram"
+fi
 exec "$root/llama-b13044/llama-server" --model "${YAP_MODEL_PATH:-$root/model.gguf}" \
     --host 127.0.0.1 --port "${YAP_MODEL_PORT:-8427}" \
     --threads 2 --threads-batch 2 --parallel "$slots" --ctx-size "$((slots * context))" \

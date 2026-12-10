@@ -199,11 +199,11 @@ test('model launcher explicitly configures bounded reasoning and compact KV cach
   t.after(() => rm(runtime, { recursive: true, force: true }));
   await mkdir(join(runtime, 'llama-b13044'));
   await writeFile(join(runtime, 'llama-b13044', 'llama-server'), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
-  const env = { PATH: process.env.PATH, YAP_RUNTIME_DIR: runtime, YAP_MODEL_PATH: '/tmp/verified.gguf', YAP_MODEL_SLOTS: '4', YAP_MODEL_KV_CACHE_TYPE: 'q8_0' };
+  const env = { PATH: process.env.PATH, YAP_RUNTIME_DIR: runtime, YAP_MODEL_PATH: '/tmp/verified.gguf', YAP_MODEL_SLOTS: '4', YAP_MODEL_KV_CACHE_TYPE: 'q8_0', YAP_MODEL_CACHE_RAM_MIB: '128' };
   const launch = (budget) => spawnSync('sh', ['scripts/run-model.sh'], { env: { ...env, YAP_THINKING_BUDGET: budget }, encoding: 'utf8' });
   const bounded = launch('32');
   assert.equal(bounded.status, 0, bounded.stderr);
-  for (const expected of ['--model\n/tmp/verified.gguf', '--threads\n2', '--parallel\n4', '--ctx-size\n12288', '--reasoning\non', '--reasoning-format\ndeepseek', '--reasoning-budget\n32', '--cache-type-k\nq8_0', '--cache-type-v\nq8_0']) assert(bounded.stdout.includes(expected), expected);
+  for (const expected of ['--model\n/tmp/verified.gguf', '--threads\n2', '--parallel\n4', '--ctx-size\n12288', '--reasoning\non', '--reasoning-format\ndeepseek', '--reasoning-budget\n32', '--cache-type-k\nq8_0', '--cache-type-v\nq8_0', '--cache-ram\n128']) assert(bounded.stdout.includes(expected), expected);
   const off = launch('0');
   assert.equal(off.status, 0, off.stderr);
   assert(off.stdout.includes('--reasoning\noff'));
