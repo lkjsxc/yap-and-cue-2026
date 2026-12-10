@@ -19,11 +19,14 @@
     retry: $('retry'), another: $('another'),
     mine: $('mine'), mineSummary: $('mine-summary'), mineList: $('mine-list'),
     entries: $('entries'), boardEmpty: $('board-empty'),
+    detail: $('detail'), detailTitle: $('detail-title'), detailEnding: $('detail-ending'), detailVerdict: $('detail-verdict'),
+    detailPrompt: $('detail-prompt'), detailAnswer: $('detail-answer'),
   };
 
   // board: entry ids currently listed, or null before the first load. round: bumped whenever a round is left,
   // so replies that arrive afterwards (a submit, a poll, an edit) are dropped instead of painting a new round.
-  const state = { view: null, round: 0, challenge: null, run: null, pending: null, stream: null, poll: 0, busy: false, edit: 0, removed: false, board: null };
+  // detail: bumped on every open, so a slow load for an earlier record never fills the one now shown.
+  const state = { view: null, round: 0, challenge: null, run: null, pending: null, stream: null, poll: 0, busy: false, edit: 0, removed: false, board: null, detail: 0 };
   // Removal keys of this browser's ranked hits, newest first. A reload starts a fresh round, so the key lives with
   // the local record and the hit can still be taken down later. 20 matches the board's length.
   const KEEP_KEYS = 20;
@@ -119,26 +122,42 @@
   }
 
   // ---------- answer ----------
+  // Fills a box with a finished answer and marks the cue: the last words for a hit, the spot mid-answer for 惜しい.
+  function markAnswer(box, answer, ending, result) {
+    box.textContent = '';
+    if (result === 'hit') {
+      const body = answer.trimEnd();
+      const cut = [...body].length - chars(ending);
+      const head = [...body].slice(0, Math.max(0, cut)).join('');
+      const mark = document.createElement('mark');
+      mark.textContent = [...body].slice(Math.max(0, cut)).join('');
+      box.append(head, mark, answer.slice(body.length));
+    } else if (result === 'near' && ending && answer.lastIndexOf(ending) !== -1) {
+      // The server matched after NFKC; mark the last raw occurrence when the raw text has one, else show it plain.
+      const at = answer.lastIndexOf(ending);
+      const mark = document.createElement('mark');
+      mark.className = 'near';
+      mark.textContent = ending;
+      box.append(answer.slice(0, at), mark, answer.slice(at + ending.length));
+    } else {
+      box.textContent = answer;
+    }
+  }
+
+  // Lands on the marked cue, or on the last words when nothing is marked.
+  function showCue(box, result) {
+    const mark = box.querySelector('mark');
+    box.scrollTop = result === 'near' && mark ? Math.max(0, mark.offsetTop - box.clientHeight / 2) : box.scrollHeight;
+  }
+
   function paintAnswer(run) {
     const answer = run.answer || '';
     el.text.textContent = '';
     el.text.classList.toggle('waiting', run.state === 'queued');
     if (run.state === 'queued') {
       el.text.textContent = '順番が来たら、ここに答えが出てきます。';
-    } else if (run.state === 'finished' && resultOf(run) === 'hit') {
-      const body = answer.trimEnd();
-      const cut = [...body].length - chars(run.ending || state.challenge?.text || '');
-      const head = [...body].slice(0, Math.max(0, cut)).join('');
-      const mark = document.createElement('mark');
-      mark.textContent = [...body].slice(Math.max(0, cut)).join('');
-      el.text.append(head, mark, answer.slice(body.length));
-    } else if (run.state === 'finished' && resultOf(run) === 'near' && answer.lastIndexOf(run.ending) !== -1) {
-      // The server matched after NFKC; mark the last raw occurrence when the raw text has one, else show it plain.
-      const at = answer.lastIndexOf(run.ending);
-      const mark = document.createElement('mark');
-      mark.className = 'near';
-      mark.textContent = run.ending;
-      el.text.append(answer.slice(0, at), mark, answer.slice(at + run.ending.length));
+    } else if (run.state === 'finished') {
+      markAnswer(el.text, answer, run.ending || state.challenge?.text || '', resultOf(run));
     } else {
       el.text.textContent = answer;
     }
@@ -150,10 +169,8 @@
   // Runs after the result is painted: the result takes height from the answer box, so scroll last.
   function placeAnswer(run, previous, follow) {
     const box = el.text;
-    const mark = box.querySelector('mark');
-    if (run.state === 'finished' && (!previous || active(previous)) && mark) {
-      // Land on the highlighted cue: the last words for a hit, the spot mid-answer for 惜しい.
-      box.scrollTop = resultOf(run) === 'hit' ? box.scrollHeight : Math.max(0, mark.offsetTop - box.clientHeight / 2);
+    if (run.state === 'finished' && (!previous || active(previous)) && box.querySelector('mark')) {
+      showCue(box, resultOf(run));
     } else if (follow) {
       box.scrollTop = box.scrollHeight;
     }
@@ -511,8 +528,9 @@
     m.plays += 1;
     if (result === 'hit') m.hits += 1;
     m.best = Math.max(m.best, score);
+    // The answer is kept with the record so it opens after the server has pruned an unranked round (about 2 days).
     m.recent.unshift({ id: run.id, ending: run.ending || state.challenge?.text || '', prompt: run.prompt || '', hit: result === 'hit', result, score,
-      entryId: run.entryId || null });
+      entryId: run.entryId || null, answer: run.answer || '', tokens: Number(run.tokens) || 0, at: run.finishedAt || null });
     m.recent = m.recent.slice(0, 5);
     if (run.entryId && run.removalKey) m.keys = [{ entryId: run.entryId, removalKey: run.removalKey }, ...m.keys].slice(0, KEEP_KEYS);
     writeMine(m);
@@ -537,7 +555,7 @@
       const q = document.createElement('span');
       q.className = 'q';
       q.textContent = r.prompt;
-      li.append(ending, score, q);
+      li.append(openButton([ending, score, q], openMine(r)));
       if (r.entryId && (r.removed || keyFor(r.entryId))) {
         const own = document.createElement('span');
         own.className = 'own';
@@ -547,6 +565,77 @@
       }
       el.mineList.append(li);
     }
+  }
+
+  // ---------- a past round, opened from the ranking or my record ----------
+  // A row is one button that opens the round; its 消す link sits outside it, so the two never nest.
+  function openButton(parts, onOpen) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'row';
+    b.append(...parts);
+    b.addEventListener('click', () => onOpen(b));
+    return b;
+  }
+
+  // The verdict line: what it scored, how long it was, and when.
+  function verdictLine(result, score, tokens, at) {
+    const parts = [{ hit: `的中　+${num(score)}点`, near: `惜しい　+${num(score)}点`, miss: 'はずれ　0点' }[result]];
+    if (tokens) parts.push(`${num(tokens)}トークン`);
+    if (at && ago(at)) parts.push(ago(at));
+    return parts.join('・');
+  }
+
+  // Shows what the row already knows at once; the answer follows from `load`, or a plain line says why it cannot.
+  async function openDetail(opener, { title, ending, prompt, result, score, tokens, at }, load) {
+    if (typeof el.detail.showModal !== 'function') return;
+    const seq = ++state.detail;
+    el.detailTitle.textContent = title;
+    el.detailEnding.textContent = ending;
+    el.detailVerdict.className = `detail-verdict ${result}`;
+    el.detailVerdict.textContent = verdictLine(result, score, tokens, at);
+    el.detailPrompt.textContent = prompt;
+    const box = el.detailAnswer;
+    box.classList.add('waiting');
+    box.textContent = '読み込み中…';
+    el.detail.returnTo = opener;
+    if (!el.detail.open) el.detail.showModal();
+    const got = await load();
+    if (seq !== state.detail || !el.detail.open) return;
+    if (typeof got === 'string') { box.textContent = got; return; }
+    box.classList.remove('waiting');
+    el.detailVerdict.textContent = verdictLine(result, score, got.tokens || tokens, at || got.at);
+    markAnswer(box, got.answer, ending, result);
+    showCue(box, result);
+  }
+
+  function openEntry(entry, rank) {
+    return (opener) => openDetail(opener, { title: `ランキング ${rank}位`, ending: entry.ending, prompt: entry.prompt,
+      result: 'hit', score: entry.score, tokens: 0, at: entry.createdAt }, async () => {
+      try {
+        const got = await api(`/api/leaderboard/${encodeURIComponent(entry.id)}`);
+        return { answer: got.answer || '', tokens: got.tokens };
+      } catch (error) {
+        return error.status === 404 ? 'この記録はランキングから消されたため、答えは表示できません。' : '答えを読み込めませんでした。少し待ってからもう一度開いてください。';
+      }
+    });
+  }
+
+  function openMine(r) {
+    const result = r.result || (r.hit ? 'hit' : 'miss');
+    return (opener) => openDetail(opener, { title: '自分の記録', ending: r.ending, prompt: r.prompt, result,
+      score: r.score, tokens: r.tokens, at: r.at }, async () => {
+      if (typeof r.answer === 'string') return { answer: r.answer, tokens: r.tokens };
+      // Records made before answers were kept here: the server still has ranked rounds and recent unranked ones.
+      try {
+        const run = await api(`/api/runs/${encodeURIComponent(r.id)}`);
+        return { answer: run.answer || '', tokens: run.tokens, at: run.finishedAt };
+      } catch (error) {
+        if (error.status !== 404) return '答えを読み込めませんでした。少し待ってからもう一度開いてください。';
+        if (r.removed) return 'ランキングから消した回なので、答えはもう残っていません。';
+        return 'この回の答えはもう残っていません。ランキングに載らなかった回の答えは、約2日でサーバーから消えます。';
+      }
+    });
   }
 
   // ---------- everyone ----------
@@ -584,7 +673,7 @@
           li.classList.add('own');
           meta.append('・自分の記録', removeButton(entry.id, '消す'));
         }
-        li.append(rank, ending, score, q, meta);
+        li.append(openButton([rank, ending, score, q], openEntry(entry, i + 1)), meta);
         el.entries.append(li);
       });
       el.boardEmpty.textContent = 'まだ誰も的中していません。最初の1件になれます。';
@@ -613,6 +702,9 @@
       el.prompt.scrollIntoView({ block: 'nearest' });
     });
     el.cancel.addEventListener('click', cancel);
+    // A click on the dim backdrop (the dialog itself; its content sits in an inner box) closes the record, as 閉じる and Esc do.
+    el.detail.addEventListener('click', (e) => { if (e.target === el.detail) el.detail.close(); });
+    el.detail.addEventListener('close', () => { state.detail += 1; el.detail.returnTo?.focus({ preventScroll: true }); });
     el.start.addEventListener('click', (e) => { e.preventDefault(); go('#play'); });
     el.toHome.addEventListener('click', (e) => { e.preventDefault(); go(''); });
     el.toSide.addEventListener('click', () => $('side').scrollIntoView({ block: 'start' }));

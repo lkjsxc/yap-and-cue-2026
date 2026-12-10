@@ -143,6 +143,7 @@ export function createHttp({ game, webRoot, origin, proxyAddress, ready, onError
         if (action === 'events' && method === 'GET') return streamRun(res, game.get(id), () => game.get(id), activeStreams);
       }
       const entry = entryPath.exec(pathname);
+      if (entry && uuid.test(entry[1]) && method === 'GET') return json(res, 200, game.entry(entry[1]));
       if (entry && uuid.test(entry[1]) && method === 'DELETE') {
         return json(res, 200, game.removeEntry(entry[1], (await body(req)).removalKey));
       }

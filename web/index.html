@@ -76,10 +76,25 @@
   <section id="board" class="board" aria-labelledby="board-title">
     <h2 id="board-title">ランキング</h2>
     <p id="today" class="today"></p>
-    <p class="note">お題で終われた答えの上位20件。同じお題と質問は一番よい1件だけ。名前は出ません。</p>
+    <p class="note">お題で終われた答えの上位20件。同じお題と質問は一番よい1件だけ。名前は出ません。押すと答えの全文を読めます。</p>
     <ol id="entries" class="entries"></ol>
     <p id="board-empty" class="note" hidden>まだ誰も的中していません。最初の1件になれます。</p>
   </section>
 </aside>
+
+<dialog id="detail" class="detail" aria-labelledby="detail-title">
+ <div class="detail-body">
+  <div class="detail-head">
+    <h2 id="detail-title" class="label">記録</h2>
+    <form method="dialog"><button type="submit" class="text-button">閉じる</button></form>
+  </div>
+  <p class="ending"><span id="detail-ending" class="phrase"></span></p>
+  <p id="detail-verdict" class="detail-verdict"></p>
+  <h3 class="label">質問</h3>
+  <p id="detail-prompt" class="detail-prompt"></p>
+  <h3 class="label">AIの答え</h3>
+  <p id="detail-answer" class="answer-text detail-answer" tabindex="0"></p>
+ </div>
+</dialog>
 </body>
 </html>

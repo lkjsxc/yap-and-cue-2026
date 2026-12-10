@@ -197,6 +197,13 @@ test('HTTP exposes random cues and real progress, and a submission can be retrie
     assert(restored.entryId && restored.removalKey);
     assert.equal(restored.entryId, messages.at(-1).entryId);
     assert.equal(restored.removalKey, messages.at(-1).removalKey);
+    // Anyone can open a ranked hit's full round, without the run id or the key that removes it.
+    const detail = await (await fetch(`${origin}/api/leaderboard/${restored.entryId}`)).json();
+    assert.deepEqual(detail, { id: restored.entryId, ending: 'ました。', prompt, answer: 'その日のうちに仕上げました。\n',
+      tokens: rules.maxTokens, score: rules.maxTokens, result: 'hit', capped: restored.capped, createdAt: restored.finishedAt });
+    await fetch(`${origin}/api/leaderboard/${restored.entryId}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ removalKey: restored.removalKey }) });
+    assert.equal((await fetch(`${origin}/api/leaderboard/${restored.entryId}`)).status, 404);
   } finally {
     server.close();
     await game.close();

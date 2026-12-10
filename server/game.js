@@ -172,6 +172,14 @@ export function createGame({ dbPath, infer, concurrentRuns = 8, maxWaiting = 24,
       persist(run);
       return snapshot(run);
     },
+    // A ranked hit's full round for everyone. The ranking already shows its prompt; the answer is the model's
+    // reply to that prompt alone. The run id and removal key stay private, so only the player can remove it.
+    entry(id) {
+      const row = findEntry.get(id);
+      if (!row) throw new GameError(404, 'このランキング結果は見つかりませんでした。');
+      const { entryId, ending, prompt, answer, tokens, score, capped, finishedAt } = JSON.parse(row.data);
+      return { id: entryId, ending, prompt, answer, tokens, score, result: 'hit', capped, createdAt: finishedAt };
+    },
     leaderboard() {
       // One row per ending and prompt: rows arrive best first, so the first one seen is the best.
       const seen = new Set();
