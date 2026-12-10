@@ -6,10 +6,11 @@ Apache License, Version 2.0 (see LICENSE).
 
 Third-party parts used by this product (weights and runtime are not bundled):
 
-- Qwen3-0.6B (Qwen team, Alibaba Cloud), Q4_0 GGUF from ggml-org/Qwen3-0.6B-GGUF
-  revision afe8ad3577aa22500b3cd1c880f153b3b0e1cae8, used unmodified with
-  thinking off by the public game and for local setup. Model SHA-256:
-  da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4
+- Qwen3-0.6B (Qwen team, Alibaba Cloud), IQ4_NL GGUF quantized by Unsloth
+  (unsloth/Qwen3-0.6B-GGUF revision 50968a4468ef4233ed78cd7c3de230dd1d61a56b),
+  used unmodified with thinking off by the public game and for local setup.
+  Model SHA-256:
+  f1b14e28a6de64f21672ddf2c8f24736c389da4c64ebf024b1204f4f43a4fd71
   Licensed under the Apache License, Version 2.0:
   https://huggingface.co/Qwen/Qwen3-0.6B/blob/main/LICENSE
 - llama.cpp b13044 (inference runtime), Copyright (c) 2023-2026 The ggml

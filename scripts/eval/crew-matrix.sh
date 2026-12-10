@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# YAP_EVAL_WORKLOADS optionally overrides the workloads (e.g. "dev:8").
 # Sequentially admit and observe each local experiment (NAME[:SEED[:VARIANT]]), each in its own 4G/no-swap/2-CPU cgroup.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -17,7 +18,7 @@ for entry in "$@"; do
   crew job run "$job" "${caller[@]}" \
     --memory-max 4G --memory-swap-max 0 --allowed-cpus 10,11 --timeout 1200 -- \
     env YAP_EVAL_REPORT="$YAP_EVAL_REPORT" YAP_RUNTIME_DIR="$YAP_RUNTIME_DIR" YAP_EVAL_VARIANT="${variant:-}" \
-    scripts/eval/run-case.sh "$name" "$seed" > "$admission"
+    scripts/eval/run-case.sh "$name" "$seed" ${YAP_EVAL_WORKLOADS:-} > "$admission"
   id=$(node -p 'require(process.argv[1]).id' "$admission")
   printf '%s admitted %s\n' "$label" "$id"
   crew job wait "$job" "${caller[@]:0:2}" --id "$id" --timeout 1250 --tail > "$result"

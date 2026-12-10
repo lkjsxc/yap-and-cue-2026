@@ -6,7 +6,7 @@ is rewritten to force a hit.
 
 ## Local configuration
 
-The defaults are the public game's setup: Qwen3-0.6B Q4_0 with thinking off
+The defaults are the public game's setup: Qwen3-0.6B IQ4_NL (Unsloth) with thinking off
 (`YAP_THINKING_BUDGET=0` in both processes), eight slots, q8_0 K/V and a 128 MiB
 prompt cache. Points always count the visible answer's tokens. To try native
 reasoning, use the same explicit budget in both processes:
@@ -71,11 +71,14 @@ ambiguous points. The normal hit and near-miss rules are unchanged.
 
 ## Reproducing the evaluation
 
-`node scripts/player-eval.mjs MODEL_PORT CONCURRENCY full|timing|http OUTPUT [thinking-budget]`
+`node scripts/player-eval.mjs MODEL_PORT CONCURRENCY full|timing|http|http-full OUTPUT [thinking-budget]`
 uses the live 100-cue bank, matched deterministic seeds, and the application
 inference and judge. `full` covers 300 requests, `timing` a stratified 24-request
-subset, and `http` exercises that subset through actual game HTTP, SSE, and
-SQLite in a temporary directory. `node scripts/summarize-player-eval.mjs OUTPUT`
+subset, and `http` (or `http-full` for all 300) exercises it through actual game
+HTTP, SSE, and SQLite in a temporary directory. `scripts/eval/crew-matrix.sh`
+runs each model/setting case (`scripts/eval/run-case.sh`) as its own crew job in a
+4 GiB, no-swap, two-CPU cgroup, and `scripts/eval/summarize-fast.mjs REPORT_DIR`
+tabulates hits, surface ending defects, latency at 1/4/8 players and memory. `node scripts/summarize-player-eval.mjs OUTPUT`
 reports the hit/near-miss/recital counts, additional-constraint heuristic and
 latency percentiles. The timing mode measures callbacks, not browser paint.
 

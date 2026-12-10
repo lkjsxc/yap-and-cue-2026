@@ -286,5 +286,9 @@ test('ships LICENSE and a NOTICE naming the author and the model', async () => {
   const notice = await readFile(new URL('NOTICE', root), 'utf8');
   assert.match(notice, /originally created by lkjsxc/);
   assert.match(notice, /Qwen3-0\.6B/);
-  assert.match(notice, /da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4/);
+  // The NOTICE names the exact weights the runtime fetch pins.
+  const fetchScript = await readFile(new URL('scripts/fetch-runtime.sh', root), 'utf8');
+  const modelHash = fetchScript.match(/^model_hash=([0-9a-f]{64})$/m)?.[1];
+  assert.ok(modelHash);
+  assert.ok(notice.includes(modelHash));
 });

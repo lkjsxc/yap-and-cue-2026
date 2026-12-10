@@ -21,7 +21,7 @@ AIにできるだけ長く話させて、答えの最後をお題の言葉で終
 
 ## 起動
 
-Linux x86-64、Node.js 24、`curl`、GNU `sha256sum`、`tar` が必要です。配布されている llama.cpp バイナリは `libgomp1` と OpenSSL 3 を使います。公開版と同じ Qwen3-0.6B（Q4_0）と推論ランタイムは、ダウンロード時に SHA-256 を照合します。
+Linux x86-64、Node.js 24、`curl`、GNU `sha256sum`、`tar` が必要です。配布されている llama.cpp バイナリは `libgomp1` と OpenSSL 3 を使います。公開版と同じ Qwen3-0.6B（IQ4_NL）と推論ランタイムは、ダウンロード時に SHA-256 を照合します。
 
 ```sh
 scripts/fetch-runtime.sh
@@ -60,7 +60,7 @@ node scripts/benchmark.mjs http://127.0.0.1:8426 20 long
 - Codex（GPT-6.2 Sol）は、サーバー実装、採点・待ち行列・ランキング、公開作業、動作テストと負荷テストに使用しました。
 - Gemini Neon がお題100種類の原案を作り、Claude が確認して採用しました。
 - 紹介動画の音声は Open JTalk で合成しました。
-- 公開版では [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B) の [Q4_0 GGUF](https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF)（Apache-2.0）を、思考を切って使います。指示どおりに終われた割合を、以前の LFM2.5-350M 追加学習版と同じ質問300件で比べて選びました（74件から165件）。モデルのライセンスと SHA-256 は [NOTICE](NOTICE) に記載しています。
+- 公開版では [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B) を Unsloth が量子化した [IQ4_NL GGUF](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF)（Apache-2.0）で、思考を切って使います。指示どおりに終われた割合を同じ質問300件で比べて選びました（以前の LFM2.5-350M 追加学習版74件、Q4_0版155〜165件、IQ4_NL版210〜214件）。IQ4_NL版は答えが短く、待ち時間も短くなります。モデルのライセンスと SHA-256 は [NOTICE](NOTICE) に記載しています。
 - ChatGPT は、候補モデルの比較評価と推論サーバーの設定に使用しました。
 - 推論は [llama.cpp b13044](https://github.com/ggml-org/llama.cpp/releases/tag/b13044)（MIT）で実行します。リポジトリにはランタイムやモデル重みを同梱しません。
 

@@ -19,6 +19,7 @@ case "$case_name" in
   cachereuse32) export YAP_EVAL_EXACT_LAUNCHER=0 YAP_EVAL_CACHE_REUSE=32;;
   shortsystem) export YAP_EVAL_SERVER_SYSTEM='日本語で直接回答。質問を復唱せず、指定された文末で終える。';;
   cap256) export YAP_EVAL_SERVER_CAP=256;;
+  iq4nl-hard) export YAP_MODEL_PATH="$YAP_EVAL_REPORT/quant/Qwen3-0.6B-IQ4_NL.gguf" YAP_EVAL_LORA="$YAP_EVAL_REPORT/trained/hard-dpo-f16.gguf";;
   *) echo "Unknown case: $case_name" >&2; exit 2;;
 esac
 if [[ $# == 0 ]]; then set -- http-full:8 http:1 http:4 http:8 profile:1; fi
