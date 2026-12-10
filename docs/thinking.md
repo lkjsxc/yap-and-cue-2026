@@ -6,8 +6,10 @@ is rewritten to force a hit.
 
 ## Local configuration
 
-The default (no `YAP_THINKING_BUDGET`) keeps the existing model and scoring route.
-For a model with native reasoning, use the same explicit budget in both processes:
+The defaults are the public game's setup: Qwen3-0.6B Q4_0 with thinking off
+(`YAP_THINKING_BUDGET=0` in both processes), eight slots, q8_0 K/V and a 128 MiB
+prompt cache. Points always count the visible answer's tokens. To try native
+reasoning, use the same explicit budget in both processes:
 
 ```sh
 YAP_MODEL_PATH=/absolute/path/to/verified-model.gguf \

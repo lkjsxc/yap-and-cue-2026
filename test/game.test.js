@@ -285,6 +285,6 @@ test('ships LICENSE and a NOTICE naming the author and the model', async () => {
   assert.match(await readFile(new URL('LICENSE', root), 'utf8'), /Apache License\s+Version 2\.0, January 2004/);
   const notice = await readFile(new URL('NOTICE', root), 'utf8');
   assert.match(notice, /originally created by lkjsxc/);
-  assert.match(notice, /LFM2\.5-1\.2B-Instruct/);
-  assert.match(notice, /LFM Open License v1\.0/);
+  assert.match(notice, /Qwen3-0\.6B/);
+  assert.match(notice, /da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4/);
 });

@@ -207,6 +207,10 @@ test('model launcher explicitly configures bounded reasoning and compact KV cach
   const off = launch('0');
   assert.equal(off.status, 0, off.stderr);
   assert(off.stdout.includes('--reasoning\noff'));
+  // With nothing set, the launcher runs the public game's setup: thinking off, q8_0 K/V, 128 MiB prompt cache.
+  const plain = spawnSync('sh', ['scripts/run-model.sh'], { env: { PATH: process.env.PATH, YAP_RUNTIME_DIR: runtime }, encoding: 'utf8' });
+  assert.equal(plain.status, 0, plain.stderr);
+  for (const expected of ['--parallel\n8', '--ctx-size\n24576', '--reasoning\noff', '--reasoning-budget\n0', '--cache-type-k\nq8_0', '--cache-type-v\nq8_0', '--cache-ram\n128']) assert(plain.stdout.includes(expected), expected);
   assert.notEqual(launch('1025').status, 0);
   assert.notEqual(launch('oops').status, 0);
 });

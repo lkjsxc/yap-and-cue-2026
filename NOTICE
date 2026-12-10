@@ -6,15 +6,12 @@ Apache License, Version 2.0 (see LICENSE).
 
 Third-party parts used by this product (weights and runtime are not bundled):
 
-- Liquid AI LFM2.5-350M, fine-tuned by lkjsxc on synthetic Japanese
-  transcripts and preference pairs, then exported as Q4_K_M for the
-  public game. Model SHA-256:
-  de57fb80d5c99cb58addd73f410e709641de550e8f322608bc9e549dcc918eb4
-  The base weights are licensed under the LFM Open License v1.0:
-  https://huggingface.co/LiquidAI/LFM2.5-350M/blob/9921cd4d82c0e3986887aa4b376f9446729ef8a3/LICENSE
-- Liquid AI LFM2.5-1.2B-Instruct QAD Q4_0 supplies teacher answers and is
-  the downloadable model for local setup. Licensed under the LFM Open License v1.0:
-  https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/blob/8ed288026e23958ad9dfa92d53ed773a8eee7125/LICENSE
+- Qwen3-0.6B (Qwen team, Alibaba Cloud), Q4_0 GGUF from ggml-org/Qwen3-0.6B-GGUF
+  revision afe8ad3577aa22500b3cd1c880f153b3b0e1cae8, used unmodified with
+  thinking off by the public game and for local setup. Model SHA-256:
+  da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4
+  Licensed under the Apache License, Version 2.0:
+  https://huggingface.co/Qwen/Qwen3-0.6B/blob/main/LICENSE
 - llama.cpp b13044 (inference runtime), Copyright (c) 2023-2026 The ggml
   authors, MIT License: https://github.com/ggml-org/llama.cpp/blob/b13044/LICENSE
 
