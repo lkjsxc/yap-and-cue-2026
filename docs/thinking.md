@@ -116,3 +116,7 @@ synthetic dataset, assistant-only non-thinking LoRA SFT, then DPO against
 cue-only, copied, announced, detached and repeated endings. The preparation
 script checks normalized prompt disjointness from the fixed bank and
 specified prior held-out files; evaluation text is never included in training.
+For a matched Q4_0 export, quantize from the merged f16 GGUF using
+`llama-quantize --pure F16.gguf Q4_0.gguf Q4_0 2`. The quantizer's default
+Q4_0 mode can use Q6_K for the output projection; that is not the same
+tensor layout as the original pure Q4_0 control.
