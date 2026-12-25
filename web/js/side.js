@@ -120,8 +120,9 @@ export function showMine() {
 async function loadToday() {
   try {
     const { plays = 0, best = 0 } = await api('/api/today');
-    el.today.textContent = `今日のプレイ ${num(plays)}回・最高 ${num(best)}点`;
-  } catch { el.today.textContent = ''; }
+    el.todaySummary.textContent = `プレイ ${num(plays)}回・最高 ${num(best)}点`;
+    el.today.hidden = false;
+  } catch { el.today.hidden = true; }
 }
 
 async function loadBoard() {

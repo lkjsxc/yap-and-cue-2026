@@ -4,7 +4,7 @@ export const $ = (id) => document.getElementById(id);
 
 export const el = {
   home: $('home'), play: $('play'), start: $('start'), toHome: $('to-home'), toSide: $('to-side'),
-  today: $('today'), ending: $('ending'), cap: $('cap'), next: $('next'),
+  today: $('today'), todaySummary: $('today-summary'), ending: $('ending'), cap: $('cap'), next: $('next'),
   form: $('ask'), prompt: $('prompt'), count: $('count'), go: $('go'), cancel: $('cancel'), useExample: $('use-example'), status: $('status'),
   answer: $('answer'), tokens: $('tokens'), text: $('answer-text'),
   result: $('result'), verdict: $('verdict'), compare: $('compare'), tip: $('tip'), entry: $('entry'),
