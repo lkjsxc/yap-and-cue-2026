@@ -104,11 +104,20 @@
   }
 
   // ---------- form state ----------
+  // The question box grows with its text. CSS field-sizing does it where supported; elsewhere set the height here.
+  const growsByItself = CSS.supports('field-sizing', 'content');
+  function fitPrompt() {
+    if (growsByItself) return;
+    el.prompt.style.height = 'auto';
+    el.prompt.style.height = `${el.prompt.scrollHeight + el.prompt.offsetHeight - el.prompt.clientHeight}px`;
+  }
+
   function refresh() {
     const n = chars(el.prompt.value.trim());
     const max = maxChars();
     el.count.textContent = `${chars(el.prompt.value)}/${max}`;
     el.count.classList.toggle('over', n > max);
+    fitPrompt();
     const run = state.run;
     const queued = run?.state === 'queued';
     const generating = active(run) && !queued;
@@ -155,7 +164,7 @@
     el.text.textContent = '';
     el.text.classList.toggle('waiting', run.state === 'queued');
     if (run.state === 'queued') {
-      el.text.textContent = '順番が来たら、ここに答えが出てきます。';
+      el.text.textContent = '順番が来ると、ここに答えが表示されます。';
     } else if (run.state === 'finished') {
       markAnswer(el.text, answer, run.ending || state.challenge?.text || '', resultOf(run));
     } else {
@@ -209,7 +218,7 @@
       const tail = run.tail ?? [...(run.answer || '').trimEnd()].slice(-8).join('');
       const b = document.createElement('b');
       b.textContent = tail ? `「…${tail}」` : '（空）';
-      el.compare.append(result === 'near' ? 'お題は途中に出ましたが、最後は' : 'お題は出ず、最後は', b, 'でした。');
+      el.compare.append(result === 'near' ? 'お題は途中にありましたが、最後は' : 'お題は含まれず、最後は', b, 'でした。');
       el.compare.hidden = false;
     } else if (run.state === 'cancelled') {
       el.verdict.classList.add('off');
@@ -406,7 +415,7 @@
       } catch (error) {
         if (round !== state.round) return;
         if (error.status === 409) {
-          setStatus('もう生成が始まったので、送った時点の質問で答えています。');
+          setStatus('すでに生成が始まっていたため、送った時点の質問で答えています。');
           const current = state.run;
           if (current?.prompt) el.prompt.value = current.prompt;
           refresh();

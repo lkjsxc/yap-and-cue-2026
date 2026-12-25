@@ -16,11 +16,11 @@
   <h1 id="home-title" class="title">yap&amp;cue</h1>
   <p class="lead">AIにできるだけ長く話させて、答えの最後をお題の言葉でぴったり終わらせるゲームです。</p>
   <ol class="steps">
-    <li><b>お題を見る</b><span>「ました。」「いかがでしたか？」のような文末がひとつ出ます。</span></li>
-    <li><b>質問を送る</b><span>AIへの質問やお願いをひとつ書いて送ります。お題が自然に最後に来る話題を選ぶと当たりやすくなります。</span></li>
-    <li><b>最後で当てる</b><span>答えの最後がお題と同じなら的中。答えのトークン数がそのまま点数です（最大1,024点）。</span></li>
+    <li><b>お題を見る</b><span>「ました。」「いかがでしたか？」のようなお題が、ひとつ表示されます。</span></li>
+    <li><b>質問を送る</b><span>AIへの質問やお願いをひとつ書いて送ります。お題で自然に終わる話題を選ぶと、当たりやすくなります。</span></li>
+    <li><b>最後で当てる</b><span>答えの最後がお題と同じなら的中です。答えが長いほど高得点になります（最大1,024点）。</span></li>
   </ol>
-  <p class="fine">お題が途中に出ただけなら「惜しい」で1割の点。ランキングには的中だけが、名前なしで載ります。</p>
+  <p class="fine">お題が途中にあれば「惜しい」で、1割の点数が入ります。的中した答えは、名前なしでランキングに載ります。</p>
   <p class="start-row"><a id="start" class="go start" href="#play">始める</a></p>
 </main>
 
@@ -57,7 +57,7 @@
     <div id="result" class="result" hidden>
       <p id="verdict" class="verdict" role="status"></p>
       <p id="compare" class="compare" hidden></p>
-      <p id="tip" class="tip" hidden>お題が自然に最後に来る話題だと当たりやすいです。</p>
+      <p id="tip" class="tip" hidden>お題で自然に終わる話題だと、当たりやすくなります。</p>
       <p id="entry" class="entry" hidden></p>
       <div class="again">
         <button type="button" id="retry" class="go quiet">同じお題でもう一回</button>
@@ -76,7 +76,7 @@
   <section id="board" class="board" aria-labelledby="board-title">
     <h2 id="board-title">ランキング</h2>
     <p id="today" class="today"></p>
-    <p class="note">お題で終われた答えの上位20件。同じお題と質問は一番よい1件だけ。名前は出ません。押すと答えの全文を読めます。</p>
+    <p class="note">お題で終わった答えの上位20件です。お題と質問が同じ記録は、一番よい1件だけを表示します。名前は表示されません。記録を押すと、答えの全文を読めます。</p>
     <ol id="entries" class="entries"></ol>
     <p id="board-empty" class="note" hidden>まだ誰も的中していません。最初の1件になれます。</p>
   </section>

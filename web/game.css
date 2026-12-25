@@ -72,8 +72,12 @@ textarea {
   border: 1px solid var(--line);
   border-radius: 6px;
   resize: none;
+  field-sizing: content; /* grows with the text; game.js does the same where this is missing */
   min-height: 4.5rem;
+  max-height: 40vh;
 }
+/* Once an answer is on screen, a box nobody is typing in gives the height back to the answer. */
+.ask:has(+ .answer:not([hidden])) textarea:not(:focus) { max-height: 4.5rem; }
 textarea::placeholder { color: #8d8d94; }
 textarea:focus-visible { outline: none; border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
 textarea:disabled { background: var(--paper); color: var(--muted); }
@@ -256,6 +260,7 @@ a.go:hover { background: #1c4176; }
   .cue { margin-top: 1.25rem; }
   .ask { margin-top: 1rem; }
   textarea { min-height: 5.5rem; }
+  .ask:has(+ .answer:not([hidden])) textarea:not(:focus) { max-height: 5.5rem; }
 }
 /* Wide screens: the record and ranking get their own column and scroll on their own. */
 @media (min-width: 64rem) and (min-height: 600px) {
