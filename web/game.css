@@ -248,6 +248,12 @@ a.go:hover { background: #1c4176; }
 .detail-prompt { white-space: pre-wrap; }
 .detail-answer { flex: 0 1 auto; min-height: 3.6em; max-height: none; margin-top: 0.125rem; padding-top: 0.25rem; border-top: 1px solid var(--line); }
 
+/* Short screens drop that line and keep a long cue on one line, so the buttons stay in view. */
+@media (max-height: 739.98px) {
+  .tip.longer { display: none; }
+  .cue .phrase { font-size: 1.5rem; }
+}
+
 /* Tall enough screens: play fills exactly one screen. The answer box takes whatever height is left, so
    nothing in a play needs page scrolling; the record and ranking sit below (phones) or beside (desktop).
    Below 600px of height the fixed parts alone would not fit, so the page flows and scrolls as usual. */

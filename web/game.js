@@ -77,7 +77,6 @@
     state.challenge = c;
     el.ending.textContent = c.text;
     el.cap.textContent = `答えが長いほど高得点（最大${num(c.maxTokens)}点）`;
-    el.prompt.maxLength = maxChars();
     // Each cue has its own example: a short request whose topic ends naturally on the cue. The live model lands
     // these far more often than a long story told to end on the cue (measured: report yap-cue-play-1210).
     state.example = c.example || `好きな食べ物の紹介を5文で書いてください。最後は「${c.text}」で終えてください。`;
@@ -104,6 +103,16 @@
     }
   }
 
+  // A question that asks for the old cue would miss the new one, so it goes; any other text stays.
+  async function changeCue() {
+    const old = state.challenge?.text;
+    if (await nextChallenge()) {
+      if (old && el.prompt.value.includes(old)) el.prompt.value = '';
+      forget();
+    }
+    el.prompt.focus();
+  }
+
   // ---------- form state ----------
   // The question box grows with its text. CSS field-sizing does it where supported; elsewhere set the height here.
   const growsByItself = CSS.supports('field-sizing', 'content');
@@ -116,7 +125,8 @@
   function refresh() {
     const n = chars(el.prompt.value.trim());
     const max = maxChars();
-    el.count.textContent = `${chars(el.prompt.value)}/${max}`;
+    // Over the limit the text stays, so a pasted question never loses its end without a word.
+    el.count.textContent = n > max ? `${n}/${max}　あと${n - max}文字減らしてください` : `${n}/${max}`;
     el.count.classList.toggle('over', n > max);
     fitPrompt();
     const run = state.run;
@@ -211,8 +221,10 @@
     el.compare.hidden = true;
     el.compare.textContent = '';
     const result = run.state === 'finished' ? resultOf(run) : null;
-    // A miss gets one line on how to aim; it appears only when it is needed.
-    el.tip.hidden = result !== 'miss';
+    // One line on what to try next: aim better after a miss, risk a longer answer after a hit.
+    el.tip.textContent = { hit: '次は、もっと長い答えをねらってみましょう。', miss: 'お題で自然に終わる話題だと、当たりやすくなります。' }[result] || '';
+    el.tip.hidden = !el.tip.textContent;
+    el.tip.classList.toggle('longer', result === 'hit');
     // The filled button is the likely next step: a new cue after a hit, another try otherwise.
     el.retry.classList.toggle('quiet', result === 'hit');
     el.another.classList.toggle('quiet', result !== 'hit');
@@ -238,17 +250,27 @@
     paintEntry(run);
   }
 
+  // The ranking line can arrive after the answer was scrolled to its last words and takes height from the answer
+  // box, so a reader who was at the end is kept there.
   function paintEntry(run) {
+    const box = el.text;
+    const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 2;
+    writeEntry(run);
+    if (atEnd) box.scrollTop = box.scrollHeight;
+  }
+
+  function writeEntry(run) {
     el.entry.textContent = '';
     // Only a hit with a removal key has a ranking row this browser may take down.
     const has = run.state === 'finished' && resultOf(run) === 'hit' && run.entryId && run.removalKey;
     el.entry.hidden = !has;
     if (!has) return;
     if (state.removed) { el.entry.textContent = 'ランキングから消しました。'; return; }
-    // The board lists one row per ending and prompt, top 20; say so when this hit is not the row shown.
     const at = state.board ? state.board.indexOf(run.entryId) : -1;
-    el.entry.append(!state.board ? 'ランキングに載りました。' : at >= 0 ? `ランキングの${at + 1}位に載りました。`
-      : 'ランキングに載りましたが、今は表示されていません（上位20件の外か、同じ質問でもっと高い記録があります）。');
+    // Outside the top 20, or beaten by the same question: the ranking's own note gives the rule, and 自分の記録 keeps
+    // the 消す link. One line here, so the buttons stay on a small screen.
+    if (state.board && at < 0) { el.entry.textContent = '今のランキングには表示されていません。'; return; }
+    el.entry.append(state.board ? `ランキングの${at + 1}位に載りました。` : 'ランキングに載りました。');
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'text-button';
@@ -481,6 +503,8 @@
   function route() {
     const view = location.hash === '#play' ? 'play' : 'home';
     if (view === state.view) return;
+    // An open record belongs to the page being left.
+    if (el.detail.open) { el.detail.returnTo = null; el.detail.close(); }
     const from = state.view;
     state.view = view;
     el.home.hidden = view !== 'home';
@@ -712,8 +736,8 @@
     el.prompt.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) el.form.requestSubmit();
     });
-    el.next.addEventListener('click', async () => { if (await nextChallenge()) forget(); el.prompt.focus(); });
-    el.another.addEventListener('click', async () => { if (await nextChallenge()) forget(); el.prompt.focus(); });
+    el.next.addEventListener('click', changeCue);
+    el.another.addEventListener('click', changeCue);
     el.useExample.addEventListener('click', () => {
       el.prompt.value = state.example;
       refresh();
@@ -741,6 +765,8 @@
     // Relative times in the ranking go stale while the page sits open.
     setInterval(() => { if (!document.hidden) refreshSide(); }, 60000);
 
+    // Every view starts at its top; the browser's own scroll memory would open a round on the ranking.
+    history.scrollRestoration = 'manual';
     // Browsers may refill a form on reload; a round never starts with the previous round's text.
     el.prompt.value = '';
     route();
