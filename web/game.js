@@ -13,7 +13,7 @@
   const el = {
     home: $('home'), play: $('play'), start: $('start'), toHome: $('to-home'), toSide: $('to-side'),
     today: $('today'), ending: $('ending'), cap: $('cap'), next: $('next'),
-    form: $('ask'), prompt: $('prompt'), count: $('count'), go: $('go'), cancel: $('cancel'), status: $('status'),
+    form: $('ask'), prompt: $('prompt'), count: $('count'), go: $('go'), cancel: $('cancel'), useExample: $('use-example'), status: $('status'),
     answer: $('answer'), tokens: $('tokens'), text: $('answer-text'),
     result: $('result'), verdict: $('verdict'), compare: $('compare'), tip: $('tip'), entry: $('entry'),
     retry: $('retry'), another: $('another'),
@@ -26,7 +26,7 @@
   // board: entry ids currently listed, or null before the first load. round: bumped whenever a round is left,
   // so replies that arrive afterwards (a submit, a poll, an edit) are dropped instead of painting a new round.
   // detail: bumped on every open, so a slow load for an earlier record never fills the one now shown.
-  const state = { view: null, round: 0, challenge: null, run: null, pending: null, stream: null, poll: 0, busy: false, edit: 0, removed: false, board: null, detail: 0 };
+  const state = { view: null, round: 0, challenge: null, example: '', run: null, pending: null, stream: null, poll: 0, busy: false, edit: 0, removed: false, board: null, detail: 0 };
   // Removal keys of this browser's ranked hits, newest first. A reload starts a fresh round, so the key lives with
   // the local record and the hit can still be taken down later. 20 matches the board's length.
   const KEEP_KEYS = 20;
@@ -76,11 +76,12 @@
   function showChallenge(c) {
     state.challenge = c;
     el.ending.textContent = c.text;
-    el.cap.textContent = `最大 ${num(c.maxTokens)} トークン・1トークン1点`;
+    el.cap.textContent = `答えが長いほど高得点（最大${num(c.maxTokens)}点）`;
     el.prompt.maxLength = maxChars();
     // Each cue has its own example: a short request whose topic ends naturally on the cue. The live model lands
     // these far more often than a long story told to end on the cue (measured: report yap-cue-play-1210).
-    el.prompt.placeholder = `例：${c.example || `好きな食べ物の紹介を5文で書いてください。最後は「${c.text}」で終えてください。`}`;
+    state.example = c.example || `好きな食べ物の紹介を5文で書いてください。最後は「${c.text}」で終えてください。`;
+    el.prompt.placeholder = `例：${state.example}`;
     refresh();
   }
 
@@ -127,6 +128,7 @@
     el.go.disabled = state.busy || active(run) || !state.challenge || n === 0 || n > max;
     el.go.textContent = state.busy ? '送信中…' : generating ? '生成中…' : '送る';
     el.cancel.hidden = !active(run);
+    el.useExample.hidden = !state.challenge || state.busy || active(run) || el.prompt.value !== '';
     el.next.disabled = state.busy || active(run);
   }
 
@@ -162,9 +164,11 @@
   function paintAnswer(run) {
     const answer = run.answer || '';
     el.text.textContent = '';
-    el.text.classList.toggle('waiting', run.state === 'queued');
+    el.text.classList.toggle('waiting', active(run) && !answer);
     if (run.state === 'queued') {
       el.text.textContent = '順番が来ると、ここに答えが表示されます。';
+    } else if (active(run) && !answer) {
+      el.text.textContent = '答えを考えています…';
     } else if (run.state === 'finished') {
       markAnswer(el.text, answer, run.ending || state.challenge?.text || '', resultOf(run));
     } else {
@@ -172,7 +176,7 @@
     }
     // A run cancelled or failed before its first token has no answer to show, only the verdict line.
     el.text.hidden = !answer && (run.state === 'cancelled' || run.state === 'failed');
-    el.text.classList.toggle('live', run.state === 'running' || (active(run) && run.state !== 'queued'));
+    el.text.classList.toggle('live', active(run) && run.state !== 'queued' && Boolean(answer));
   }
 
   // Runs after the result is painted: the result takes height from the answer box, so scroll last.
@@ -188,7 +192,7 @@
   function paintTokens(run) {
     const cap = state.challenge?.maxTokens;
     el.tokens.textContent = '';
-    if (run.state === 'queued' || (!run.tokens && TERMINAL.has(run.state) && run.state !== 'finished')) return;
+    if (!run.tokens && run.state !== 'finished') return;
     const b = document.createElement('b');
     b.textContent = num(run.tokens);
     el.tokens.append(b, ' トークン');
@@ -207,9 +211,13 @@
     el.compare.hidden = true;
     el.compare.textContent = '';
     const result = run.state === 'finished' ? resultOf(run) : null;
-    // A miss gets one line on how to aim; the start page says the same, but players who skip it only see this.
+    // A miss gets one line on how to aim; it appears only when it is needed.
     el.tip.hidden = result !== 'miss';
+    // The filled button is the likely next step: a new cue after a hit, another try otherwise.
+    el.retry.classList.toggle('quiet', result === 'hit');
+    el.another.classList.toggle('quiet', result !== 'hit');
     if (result === 'hit') {
+      el.verdict.classList.add('hit');
       el.verdict.textContent = `的中　+${num(run.score)}点`;
     } else if (result) {
       el.verdict.classList.add(result);
@@ -706,6 +714,11 @@
     });
     el.next.addEventListener('click', async () => { if (await nextChallenge()) forget(); el.prompt.focus(); });
     el.another.addEventListener('click', async () => { if (await nextChallenge()) forget(); el.prompt.focus(); });
+    el.useExample.addEventListener('click', () => {
+      el.prompt.value = state.example;
+      refresh();
+      el.go.focus();
+    });
     el.retry.addEventListener('click', () => {
       el.prompt.focus();
       el.prompt.scrollIntoView({ block: 'nearest' });

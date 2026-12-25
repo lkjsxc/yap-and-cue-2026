@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#fbfaf7">
 <meta name="description" content="AIにできるだけ長く話させて、最後をお題の言葉でぴったり終わらせる日本語のゲームです。">
 <title>yap&amp;cue</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="game.css">
 <script src="game.js" defer></script>
 </head>
@@ -15,13 +15,17 @@
 <main id="home" class="home" aria-labelledby="home-title">
   <h1 id="home-title" class="title">yap&amp;cue</h1>
   <p class="lead">AIにできるだけ長く話させて、答えの最後をお題の言葉でぴったり終わらせるゲームです。</p>
-  <ol class="steps">
-    <li><b>お題を見る</b><span>「ました。」「いかがでしたか？」のようなお題が、ひとつ表示されます。</span></li>
-    <li><b>質問を送る</b><span>AIへの質問やお願いをひとつ書いて送ります。お題で自然に終わる話題を選ぶと、当たりやすくなります。</span></li>
-    <li><b>最後で当てる</b><span>答えの最後がお題と同じなら的中です。答えが長いほど高得点になります（最大1,024点）。</span></li>
-  </ol>
-  <p class="fine">お題が途中にあれば「惜しい」で、1割の点数が入ります。的中した答えは、名前なしでランキングに載ります。</p>
   <p class="start-row"><a id="start" class="go start" href="#play">始める</a></p>
+  <h2 class="how">遊び方</h2>
+  <ol class="steps">
+    <li><b>お題が表示されます</b>
+      <p class="sample"><span class="sample-cue">ました。</span></p></li>
+    <li><b>AIに質問やお願いを送ります</b>
+      <p class="sample">昨日の出来事を日記にしてください。最後は「ました。」で終えてください。</p></li>
+    <li><b>答えの最後がお題と同じなら的中です</b>
+      <p class="sample">昨日は朝から雨でした。家で本を読み、夕方にパンを焼き<mark>ました。</mark></p></li>
+  </ol>
+  <p class="fine">答えが長いほど高得点になります（最大1,024点）。お題が途中にあれば「惜しい」で、1割の点数が入ります。的中した答えは、名前なしでランキングに載ります。</p>
 </main>
 
 <main id="play" hidden>
@@ -43,6 +47,7 @@
     <div class="actions">
       <button type="submit" id="go" class="go" disabled>送る</button>
       <button type="button" id="cancel" class="text-button" hidden>取り消す</button>
+      <button type="button" id="use-example" class="text-button" hidden>例を入れる</button>
       <span id="count" class="count">0/200</span>
     </div>
     <p id="status" class="status" role="status" aria-live="polite"></p>
