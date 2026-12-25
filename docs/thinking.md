@@ -32,7 +32,7 @@ A small timing run does not establish sustained memory fit: the cache can grow
 over repeated requests. This setting is not a whole-process memory limit.
 Match the model URL and ports when using isolated tests.
 
-The runtime's `max_tokens=1024` includes reasoning and answer generation. The
+The runtime's `max_tokens=2048` includes reasoning and answer generation. The
 thinking budget limits the reasoning portion; it does not guarantee an answer
 or increase the total generation limit. Each generation attempt has the existing
 120-second timeout; the echo guard may retry a copied answer up to twice.

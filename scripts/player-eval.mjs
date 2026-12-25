@@ -30,7 +30,7 @@ if (experimentSystem !== undefined || Object.keys(experimentExtra).length || pla
   };
 }
 const endpoint = `http://127.0.0.1:${port}`;
-const direct = createInference(endpoint, 120_000, planBudget ? { thinkingBudget: 0 } : budget === undefined ? undefined : { thinkingBudget: Number(budget) });
+const direct = createInference(endpoint, undefined, planBudget ? { thinkingBudget: 0 } : budget === undefined ? undefined : { thinkingBudget: Number(budget) });
 const infer = !planBudget ? direct : async input => {
   // A short model-generated closing-sentence plan uses only the player's request, never the game cue.
   const response = await originalFetch(new URL('/v1/chat/completions', endpoint), {
@@ -84,7 +84,7 @@ if (externalPort) {
   origin = `http://127.0.0.1:${server.address().port}`;
 }
 async function replayHttp(job, seenThinking, seenAnswer, client) {
-  const signal = AbortSignal.timeout(240_000);
+  const signal = AbortSignal.timeout(480_000);
   const opened = await fetch(`${origin}/api/runs`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-real-ip': client },
     body: JSON.stringify({ challengeId: ids.get(job.cue), prompt: job.prompt }), signal });
   if (!opened.ok) throw Error(`Open HTTP ${opened.status}`);

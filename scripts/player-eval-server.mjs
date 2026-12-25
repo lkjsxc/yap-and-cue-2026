@@ -5,17 +5,18 @@ import { fileURLToPath } from 'node:url';
 import { createGame } from '../server/game.js';
 import { createHttp } from '../server/http.js';
 import { createInference } from '../server/model.js';
+import { rules } from '../server/challenges.js';
 import { rows } from './player-bank.mjs';
 const [modelPort, appPort, directory, budget] = process.argv.slice(2);
 if (![modelPort, appPort].every(p => /^\d+$/.test(p ?? '') && Number(p) > 0 && Number(p) <= 65535) || !directory?.startsWith('/tmp/')) throw Error('Expected local ports and temporary data directory');
 const endpoint = new URL(`http://127.0.0.1:${modelPort}`);
-const infer = createInference(endpoint, 120_000, budget === undefined ? undefined : { thinkingBudget: Number(budget) });
+const infer = createInference(endpoint, undefined, budget === undefined ? undefined : { thinkingBudget: Number(budget) });
 const seedOffset = Number(process.env.YAP_EVAL_SEED_OFFSET ?? 0);
 if (!Number.isSafeInteger(seedOffset) || seedOffset < 0 || seedOffset > 0x7fffffff) throw Error('Invalid seed offset');
 const system = process.env.YAP_EVAL_SERVER_SYSTEM;
-const cap = Number(process.env.YAP_EVAL_SERVER_CAP ?? 1024);
-if (!Number.isInteger(cap) || cap < 1 || cap > 1024) throw Error('Invalid experiment cap');
-if (system !== undefined || cap !== 1024 || process.env.YAP_EVAL_SERVER_CACHE === 'off') {
+const cap = Number(process.env.YAP_EVAL_SERVER_CAP ?? rules.maxTokens);
+if (!Number.isInteger(cap) || cap < 1 || cap > rules.maxTokens) throw Error('Invalid experiment cap');
+if (system !== undefined || cap !== rules.maxTokens || process.env.YAP_EVAL_SERVER_CACHE === 'off') {
   const fetchModel = globalThis.fetch;
   globalThis.fetch = (url, init) => {
     if (new URL(url).href !== new URL('/v1/chat/completions', endpoint).href) return fetchModel(url, init);

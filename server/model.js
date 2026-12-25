@@ -47,7 +47,8 @@ export function echoState(prompt, answer, done) {
 
 // llama.cpp's completion_tokens includes hidden reasoning and delimiters. For a thinking-capable
 // route the score is the model's tokenization of the visible answer only, not generation usage.
-export function createInference(endpoint, timeout = 120_000, { thinkingBudget } = {}) {
+// 240 s: a full 2,048-token answer needs about 9 tokens a second, also when every slot is busy.
+export function createInference(endpoint, timeout = 240_000, { thinkingBudget } = {}) {
   if (thinkingBudget !== undefined && (!Number.isInteger(thinkingBudget) || thinkingBudget < 0 || thinkingBudget > rules.maxTokens)) {
     throw new Error('Invalid thinking budget');
   }

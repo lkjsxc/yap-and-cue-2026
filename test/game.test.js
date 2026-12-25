@@ -62,7 +62,7 @@ test('judges hit, near, near at the cap, miss and NFKC variants', () => {
   assert.deepEqual(judgeAnswer('走りました。でも今日は雨です。', 'ました。', 37), { result: 'near', hit: false, score: 3 });
   assert.deepEqual(judgeAnswer('走りました。でも', 'ました。', 5), { result: 'near', hit: false, score: 1 });
   assert.deepEqual(judgeAnswer('走りました。でも', 'ました。', 0), { result: 'near', hit: false, score: 1 });
-  assert.deepEqual(judgeAnswer('走りました。でも途中で', 'ました。', rules.maxTokens), { result: 'near', hit: false, score: 102 });
+  assert.deepEqual(judgeAnswer('走りました。でも途中で', 'ました。', rules.maxTokens), { result: 'near', hit: false, score: 204 });
   assert.deepEqual(judgeAnswer('今日は晴れです。', 'ました。', 30), { result: 'miss', hit: false, score: 0 });
   assert.deepEqual(judgeAnswer('', 'ました。', 0), { result: 'miss', hit: false, score: 0 });
   assert.equal(judgeAnswer('どうですか? その後も', 'ですか？', 40).result, 'near');
@@ -169,7 +169,7 @@ test('HTTP exposes random cues and real progress, and a submission can be retrie
     assert.notEqual(cue.id, challengeId);
     const cueDetails = await (await fetch(`${origin}/api/challenges/${challengeId}`)).json();
     assert.deepEqual(cueDetails, { id: challengeId, text: 'ました。', example: challenges.find(({ id }) => id === challengeId).example,
-      bankSize: 100, maxTokens: 1024, maxPromptChars: 200 });
+      bankSize: 100, maxTokens: 2048, maxPromptChars: 200 });
     const unknown = await fetch(`${origin}/api/challenges/unavailable`);
     assert.equal(unknown.status, 404);
     assert.deepEqual(await unknown.json(), { error: 'お題が見つかりませんでした。' });

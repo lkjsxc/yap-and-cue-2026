@@ -18,7 +18,7 @@ const directory = resolve(process.env.YAP_DATA_DIR ?? 'var');
 mkdirSync(directory, { recursive: true, mode: 0o700 });
 // 0 matches the launcher's default: thinking off, and points count only the visible answer's tokens.
 const thinkingBudget = integer('YAP_THINKING_BUDGET', 0, 0, 1024);
-const game = createGame({ dbPath: resolve(directory, 'scores.sqlite3'), infer: createInference(endpoint, 120_000, { thinkingBudget }),
+const game = createGame({ dbPath: resolve(directory, 'scores.sqlite3'), infer: createInference(endpoint, undefined, { thinkingBudget }),
   concurrentRuns: integer('YAP_CONCURRENT_RUNS', 8, 1, 8), maxWaiting: 24 });
 const server = createHttp({ game, webRoot: fileURLToPath(new URL('../web/', import.meta.url)),
   origin: process.env.YAP_ORIGIN, proxyAddress: process.env.YAP_PROXY_ADDRESS,
