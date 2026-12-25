@@ -20,6 +20,19 @@ esac
 cache_ram=${YAP_MODEL_CACHE_RAM_MIB:-128}
 case "$cache_ram" in ''|*[!0-9]*) echo 'Invalid YAP_MODEL_CACHE_RAM_MIB' >&2; exit 1;; esac
 set -- "$@" --cache-ram "$cache_ram"
+# The two workers wait for each other after every step. On a busy host Linux can leave both on one CPU, and an answer
+# then takes ten times as long. With exactly two CPUs to run on, give each worker its own.
+cpus=$(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' /proc/self/status 2>/dev/null || true)
+case "$cpus" in
+    *[!0-9,-]*|*,*,*|*-*,*|*,*-*|*-*-*) ;;
+    *,*|*-*)
+        first=${cpus%%[,-]*} last=${cpus##*[,-]}
+        case "$cpus" in *-*) [ "$last" -eq "$((first + 1))" ] || last=64 ;; esac
+        # The mask is plain shell arithmetic, so only CPUs 0-62 qualify.
+        if [ "$last" -lt 63 ]; then
+            set -- "$@" --cpu-mask "$(printf '%x' "$(((1 << first) | (1 << last)))")" --cpu-strict 1
+        fi ;;
+esac
 exec "$root/llama-b13044/llama-server" --model "${YAP_MODEL_PATH:-$root/model.gguf}" \
     --host 127.0.0.1 --port "${YAP_MODEL_PORT:-8427}" \
     --threads 2 --threads-batch 2 --parallel "$slots" --ctx-size "$((slots * context))" \

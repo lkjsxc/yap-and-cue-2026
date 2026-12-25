@@ -211,6 +211,11 @@ test('model launcher explicitly configures bounded reasoning and compact KV cach
   const plain = spawnSync('sh', ['scripts/run-model.sh'], { env: { PATH: process.env.PATH, YAP_RUNTIME_DIR: runtime }, encoding: 'utf8' });
   assert.equal(plain.status, 0, plain.stderr);
   for (const expected of ['--parallel\n8', '--ctx-size\n24576', '--reasoning\noff', '--reasoning-budget\n0', '--cache-type-k\nq8_0', '--cache-type-v\nq8_0', '--cache-ram\n128']) assert(plain.stdout.includes(expected), expected);
+  // The workers are pinned only when there are exactly two CPUs, one for each.
+  const { availableParallelism } = await import('node:os');
+  if (availableParallelism() > 2) assert(!plain.stdout.includes('--cpu-mask'));
+  const pair = spawnSync('taskset', ['-c', '0,1', 'sh', 'scripts/run-model.sh'], { env: { PATH: process.env.PATH, YAP_RUNTIME_DIR: runtime }, encoding: 'utf8' });
+  if (pair.status === 0) assert(pair.stdout.includes('--cpu-mask\n3\n--cpu-strict\n1'));
   assert.notEqual(launch('1025').status, 0);
   assert.notEqual(launch('oops').status, 0);
 });
