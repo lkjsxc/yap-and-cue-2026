@@ -10,7 +10,7 @@ export const rows = challenges.flatMap(({ text: cue, example }, i) => {
   return [
     { cue, prompt: example, kind: 'placeholder' },
     { cue, prompt: long + ending, kind: 'long' },
-    { cue, prompt: prefix.replace(/\d+文で/u, '3文で') + '箇条書きや見出しを使わず、本文だけを書いてください。' + ending, kind: 'constraint' },
+    { cue, prompt: prefix + '箇条書きや見出しを使わず、本文だけを書いてください。' + ending, kind: 'constraint' },
   ].map((row) => ({ ...row, index: i, seed: createHash('sha256').update(`${row.kind}:${cue}`).digest().readUInt32BE(0) & 0x7fffffff }));
 });
 if (rows.some(({prompt}) => [...prompt].length > rules.maxPromptChars)) throw Error('Prompt exceeds player limit');

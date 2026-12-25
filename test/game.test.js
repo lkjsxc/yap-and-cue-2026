@@ -52,6 +52,8 @@ test('every cue has a sample request that names it and fits the prompt box', () 
     assert.equal(typeof example, 'string', text);
     assert(example.endsWith(`最後は「${text}」で終えてください。`), example);
     assert([...example].length <= rules.maxPromptChars, example);
+    // Samples never ask for a number of sentences (owner, 2026-12-26); 三文の徳 is a proverb.
+    assert.doesNotMatch(example, /[0-9０-９]+文/u);
   }
 });
 

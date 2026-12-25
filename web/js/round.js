@@ -15,7 +15,7 @@ function showChallenge(c) {
   el.cap.textContent = `答えが長いほど高得点（最大${num(c.maxTokens)}点）`;
   // Each cue has its own example: a short request whose topic ends naturally on the cue. The live model lands
   // these far more often than a long story told to end on the cue (measured: report yap-cue-play-1210).
-  state.example = c.example || `好きな食べ物の紹介を5文で書いてください。最後は「${c.text}」で終えてください。`;
+  state.example = c.example || `好きな食べ物の紹介を書いてください。最後は「${c.text}」で終えてください。`;
   el.prompt.placeholder = `例：${state.example}`;
   refresh();
 }
