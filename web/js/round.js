@@ -7,6 +7,7 @@ import { paintStatus, paintAnswer, placeAnswer, paintTokens, paintResult } from 
 
 // The last cue shown in this tab, only so a reload draws a different one.
 const CUE_KEY = 'yapcue.cue.v1';
+const EDIT_TOO_LATE = 'すでに生成が始まっていたため、送った時点の質問で答えています。';
 const EVENTS = ['queued', 'token', 'finished', 'cancelled', 'failed'];
 
 function showChallenge(c) {
@@ -20,22 +21,29 @@ function showChallenge(c) {
   refresh();
 }
 
+// True once the new cue is shown, false when it could not be loaded, undefined when a later draw took over.
 async function nextChallenge() {
-  el.next.disabled = true;
+  const draw = state.draw = {};
   el.another.disabled = true;
+  refresh();
   try {
     const last = state.challenge?.id || session((s) => s.getItem(CUE_KEY));
     const q = last ? `?exclude=${encodeURIComponent(last)}` : '';
     const c = await api(`/api/challenges/random${q}`);
+    if (state.draw !== draw) return undefined;
     session((s) => s.setItem(CUE_KEY, c.id));
     showChallenge(c);
     return true;
   } catch {
+    if (state.draw !== draw) return undefined;
     setStatus('お題を読み込めませんでした。少し待ってからもう一度押してください。');
     return false;
   } finally {
-    el.another.disabled = false;
-    refresh();
+    if (state.draw === draw) {
+      state.draw = null;
+      el.another.disabled = false;
+      refresh();
+    }
   }
 }
 
@@ -61,6 +69,13 @@ function apply(run, round = state.round) {
   const box = el.text;
   const follow = !previous || box.scrollTop + box.clientHeight >= box.scrollHeight - 32;
   paintStatus(run, previous);
+  // Generation started before the last edit was saved: show the question it is really answering.
+  if (previous?.state === 'queued' && (run.state === 'running' || run.state === 'finished')
+    && el.prompt.value.trim().normalize('NFC') !== run.prompt) {
+    clearTimeout(state.edit);
+    el.prompt.value = run.prompt;
+    setStatus(EDIT_TOO_LATE);
+  }
   paintAnswer(run);
   paintTokens(run);
   paintResult(run);
@@ -181,7 +196,7 @@ export function scheduleEdit() {
     } catch (error) {
       if (round !== state.round) return;
       if (error.status === 409) {
-        setStatus('すでに生成が始まっていたため、送った時点の質問で答えています。');
+        setStatus(EDIT_TOO_LATE);
         const current = state.run;
         if (current?.prompt) el.prompt.value = current.prompt;
         refresh();
@@ -230,7 +245,7 @@ export async function freshRound() {
   el.ending.textContent = '読み込み中…';
   el.cap.textContent = '';
   refresh();
-  if (!(await nextChallenge())) el.ending.textContent = 'お題を読み込めませんでした。';
+  if ((await nextChallenge()) === false) el.ending.textContent = 'お題を読み込めませんでした。';
   // A precise pointer means a keyboard is at hand; on touch, focusing would cover the cue with the keyboard.
   if (state.view === 'play' && matchMedia('(pointer: fine)').matches) el.prompt.focus();
 }

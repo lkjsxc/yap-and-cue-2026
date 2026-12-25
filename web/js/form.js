@@ -24,9 +24,9 @@ export function refresh() {
   // While queued the prompt stays editable and is saved to the waiting run; once generation starts it is fixed.
   el.prompt.disabled = state.busy || generating;
   el.go.hidden = queued;
-  el.go.disabled = state.busy || active(run) || !state.challenge || n === 0 || n > max;
+  el.go.disabled = state.busy || Boolean(state.draw) || active(run) || !state.challenge || n === 0 || n > max;
   el.go.textContent = state.busy ? '送信中…' : generating ? '生成中…' : '送る';
   el.cancel.hidden = !active(run);
   el.useExample.hidden = !state.challenge || state.busy || active(run) || el.prompt.value !== '';
-  el.next.disabled = state.busy || active(run);
+  el.next.disabled = state.busy || Boolean(state.draw) || active(run);
 }

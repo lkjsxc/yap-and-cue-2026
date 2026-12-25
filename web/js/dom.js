@@ -17,8 +17,9 @@ export const el = {
 
 // board: entry ids currently listed, or null before the first load. round: bumped whenever a round is left,
 // so replies that arrive afterwards (a submit, a poll, an edit) are dropped instead of painting a new round.
+// draw: the cue request under way, or null; until it answers, the cue on screen is about to change.
 // detail: bumped on every open, so a slow load for an earlier record never fills the one now shown.
-export const state = { view: null, round: 0, challenge: null, example: '', run: null, pending: null, stream: null, poll: 0, busy: false, edit: 0, removed: false, board: null, detail: 0 };
+export const state = { view: null, round: 0, challenge: null, draw: null, example: '', run: null, pending: null, stream: null, poll: 0, busy: false, edit: 0, removed: false, board: null, detail: 0 };
 export const maxChars = () => state.challenge?.maxPromptChars || 200;
 
 export function setStatus(...parts) {
