@@ -16,4 +16,9 @@ Third-party parts used by this product (weights and runtime are not bundled):
 - llama.cpp b13044 (inference runtime), Copyright (c) 2023-2026 The ggml
   authors, MIT License: https://github.com/ggml-org/llama.cpp/blob/b13044/LICENSE
 
+The introduction video (not in this repository) uses speech synthesized with
+Open JTalk and the voice "HTS Voice NIT ATR503 M001", Copyright (c) 2003-2012
+Nagoya Institute of Technology, 2003-2008 Tokyo Institute of Technology,
+licensed under CC BY 3.0: https://creativecommons.org/licenses/by/3.0/
+
 The web page uses the visitor's system fonts only; no fonts are shipped.

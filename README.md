@@ -79,7 +79,7 @@ node scripts/benchmark.mjs http://127.0.0.1:8426 20 long
 - Claude（Opus 5.5、Opus 5.6）は、細かい仕様、画面のデザインと実装、ルール説明の文章、紹介動画の構成とナレーション原稿、応募文の下書きに使用しました。
 - Codex（GPT-6.2 Sol）は、サーバー実装、採点・待ち行列・ランキング、公開作業、動作テストと負荷テストに使用しました。
 - Gemini は、作者が示した3つの例に合わせてお題100種類の文面を作りました。Claude が確認して採用しました。
-- 紹介動画の音声は Open JTalk で合成しました。
+- 紹介動画の音声は Open JTalk で合成しました。声は HTS Voice NIT ATR503 M001（名古屋工業大学、[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)）です。
 - 公開版では [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B) を Unsloth が量子化した [IQ4_NL GGUF](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF)（Apache-2.0）で、思考を切って使います。指示どおりに終われた割合を同じ質問300件で比べて選びました（以前の LFM2.5-350M 追加学習版74件、Q4_0版155〜165件、IQ4_NL版210〜214件）。IQ4_NL版は答えが短く、待ち時間も短くなります。モデルのライセンスと SHA-256 は [NOTICE](NOTICE) に記載しています。
 - ChatGPT は、候補モデルの比較評価と推論サーバーの設定に使用しました。
 - 推論は [llama.cpp b13044](https://github.com/ggml-org/llama.cpp/releases/tag/b13044)（MIT）で実行します。リポジトリにはランタイムやモデル重みを同梱しません。
