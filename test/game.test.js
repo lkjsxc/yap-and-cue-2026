@@ -50,7 +50,8 @@ test('uses the Neon bank unchanged and checks the NFKC-normalized ending', () =>
 test('every cue has a sample request that names it and fits the prompt box', () => {
   for (const { text, example } of challenges) {
     assert.equal(typeof example, 'string', text);
-    assert(example.endsWith(`最後は「${text}」で終えてください。`), example);
+    // A sample may ask for a whole word that ends in the cue: 「広まりました。」 gives a proper sentence, a bare 「ました。」 does not.
+    assert(example.includes('最後は「') && example.endsWith(`${text}」で終えてください。`), example);
     assert([...example].length <= rules.maxPromptChars, example);
     // Samples never ask for a number of sentences (owner, 2026-12-26); 三文の徳 is a proverb.
     assert.doesNotMatch(example, /[0-9０-９]+文/u);
